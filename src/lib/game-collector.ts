@@ -35,6 +35,12 @@ export interface CollectionOptions {
   onProgress?: (message: string) => void; // Progress callback
 }
 
+/**
+ * Replay pages failing to load this many times in a row means the account is blocked
+ * (e.g. a daily limit whose message we didn't recognise), not that the games are broken.
+ */
+export const MAX_REPLAY_FAILURES = 5;
+
 export class GameCollector {
   private client: BGAClient;
   private options: Required<CollectionOptions>;
@@ -74,6 +80,24 @@ export class GameCollector {
     const MAX_CONSECUTIVE_FAILURES = 3;
     let archivedLogErrors = 0;
     const MAX_ARCHIVED_LOG_ERRORS = 10;
+    // Games whose replay page failed since the last one that loaded. Only a later
+    // success proves the account isn't blocked, so only then are they marked as
+    // unavailable (null board); otherwise they stay unmarked and are retried later.
+    let replayFailures: number[] = [];
+    const replayLoaded = async () => {
+      for (const id of replayFailures) {
+        await storeStartBoard(id, null);
+        this.options.onProgress(`      ⚠️  Game ${id}: replay page marked as unavailable`);
+      }
+      replayFailures = [];
+    };
+    const replayFailed = (id: number, err: unknown) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('You have reached a limit')) throw err;
+      replayFailures.push(id);
+      if (replayFailures.length >= MAX_REPLAY_FAILURES) throw err;
+      return msg;
+    };
 
     while (page <= this.options.maxPages) {
       try {
@@ -115,15 +139,12 @@ export class GameCollector {
               try {
                 ({ board } = await this.client.getGameReplay(gameTable.table_id));
               } catch (err) {
-                const msg = err instanceof Error ? err.message : String(err);
-                if (msg.includes('You have reached a limit')) throw err;
-                // Not available (e.g. the page never loads): store a null board so
-                // later runs don't spend a replay view on it again.
-                await storeStartBoard(tableId, null);
-                this.options.onProgress(`      ⚠️  ${msg} — marked as unavailable`);
+                const msg = replayFailed(tableId, err);
+                this.options.onProgress(`      ⚠️  ${msg} — skipping`);
                 await this.delay(this.options.rateLimit);
                 continue;
               }
+              await replayLoaded();
               const withSetup = await storeStartBoard(tableId, board);
               stats.boardsFetched++;
               if (withSetup) stats.setupsAdded++;
@@ -142,9 +163,9 @@ export class GameCollector {
             try {
               const replay = await this.client.getGameReplay(gameTable.table_id);
               logResponse = { ...replay.log, gamedatas: { board: replay.board } };
+              await replayLoaded();
             } catch (err) {
-              const msg = err instanceof Error ? err.message : String(err);
-              if (msg.includes('You have reached a limit')) throw err;
+              const msg = replayFailed(tableId, err);
               this.options.onProgress(`      ⚠️  ${msg} — falling back to the log endpoint (no board setup)`);
             }
 
@@ -153,8 +174,7 @@ export class GameCollector {
             for (let attempt = 0; !logResponse && attempt <= MAX_ARCHIVED_RETRIES; attempt++) {
               await this.delay(100 + Math.random() * 400);
               try {
-                // A null board marks the replay page as tried, so it isn't re-fetched later.
-                logResponse = { ...(await this.client.getGameLog(gameTable.table_id)), gamedatas: { board: null } };
+                logResponse = await this.client.getGameLog(gameTable.table_id);
                 break;
               } catch (err) {
                 const msg = err instanceof Error ? err.message : String(err);
@@ -185,8 +205,11 @@ export class GameCollector {
             const errorMsg = error instanceof Error ? error.message : String(error);
 
             // Detect rate limit and bail out immediately (handles English and localized messages)
-            if (errorMsg.includes('You have reached a limit') || errorMsg.includes('replay')) {
-              this.options.onProgress(`   🛑 Rate limit reached! Stopping immediately.`);
+            const blocked = replayFailures.length >= MAX_REPLAY_FAILURES;
+            if (blocked || errorMsg.includes('You have reached a limit') || errorMsg.includes('replay')) {
+              this.options.onProgress(blocked
+                ? `   🛑 ${MAX_REPLAY_FAILURES} games in a row failed to load — assuming the rate limit was reached. Stopping.`
+                : `   🛑 Rate limit reached! Stopping immediately.`);
               stats.rateLimited = true;
               stats.failedGames++;
               stats.errors.push({ tableId: gameTable.table_id, error: errorMsg });
