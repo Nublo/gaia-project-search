@@ -1,4 +1,4 @@
-import { chromium, Browser, BrowserContext, Page, APIRequestContext } from 'playwright';
+import { chromium, Browser, BrowserContext, Page, Frame, APIRequestContext } from 'playwright';
 import { BGASession, LoginResponse, GetPlayerFinishedGamesResponse, GetGameLogResponse, GetTableInfoResponse, GetRankingResponse, SearchPlayerResponse } from './bga-types';
 
 export interface BGAClientOptions {
@@ -387,9 +387,12 @@ export class BGAClient {
     console.log(`[BGAClient] Fetching game archive page for table_id=${tableId}`);
     const page = this.apiPage;
 
+    // The limit message may be on the page itself or inside the game's frame.
     const failure = async (what: string) => {
-      const text = await page.locator('body').innerText().catch(() => '');
-      if (/reached a limit/i.test(text)) return new Error(`You have reached a limit (archive page for table ${tableId})`);
+      for (const frame of page.frames()) {
+        const text = await frame.locator('body').innerText().catch(() => '');
+        if (/reached a limit/i.test(text)) return new Error(`You have reached a limit (archive page for table ${tableId})`);
+      }
       return new Error(`${what} for table ${tableId}`);
     };
 
@@ -403,16 +406,24 @@ export class BGAClient {
     }
     const href = await link.getAttribute('href');
     await page.goto(new URL(href!, this.baseUrl).toString(), { waitUntil: 'load' });
-    try {
-      await page.waitForFunction(() => {
-        const w = window as unknown as ReplayWindow;
-        return !!(w.gameui?.gamedatas?.board && w.g_gamelogs);
-      }, null, { timeout: 30000 });
-    } catch {
-      throw await failure('Game data did not load on the archive page');
-    }
 
-    const { logs, board, players } = await page.evaluate(() => {
+    // The archive link now opens /tablereplay, which runs the game inside an
+    // iframe (/archive/archive/frame.html); older pages ran it in the page itself.
+    // Use whichever frame has the game loaded.
+    const loaded = () => {
+      const w = window as unknown as ReplayWindow;
+      return !!(w.gameui?.gamedatas?.board && w.g_gamelogs);
+    };
+    let gameFrame: Frame | undefined;
+    for (const deadline = Date.now() + 30000; !gameFrame && Date.now() < deadline; ) {
+      for (const frame of page.frames()) {
+        if (await frame.evaluate(loaded).catch(() => false)) { gameFrame = frame; break; }
+      }
+      if (!gameFrame) await page.waitForTimeout(500);
+    }
+    if (!gameFrame) throw await failure('Game data did not load on the archive page');
+
+    const { logs, board, players } = await gameFrame.evaluate(() => {
       const w = window as unknown as ReplayWindow;
       const gamedatas = w.gameui!.gamedatas!;
       const players = (gamedatas.playerList || []).map((id: string | number) => {
