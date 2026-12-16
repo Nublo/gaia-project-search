@@ -2,8 +2,9 @@
 // (raw_game_log.rawLog.data.logs). Map-changing notifications carry a full map
 // snapshot (`args.map`); starting buildings and upgrades only carry the hex.
 // Each change becomes one step, so the map can be replayed from the empty
-// board (step 0) to the final position.
-import { getBuildingName } from '@/lib/gaia-constants';
+// board (step 0) to the final position. Research advances are steps too
+// (no map change), so the research board can be replayed alongside the map.
+import { RESEARCH_TRACK_SHORT_NAMES, getBuildingName } from '@/lib/gaia-constants';
 import { MAP_LAYOUT_KEYS, hexKey, layoutHexKeys, type MapLayoutKey, type PlanetMap } from '@/lib/galaxy-map';
 
 // One piece on a hex: buildingId (1 satellite, 2 gaiaformer, 4-9 buildings,
@@ -26,13 +27,21 @@ export interface MapStep {
   round: number; // 0 = setup (starting buildings), 1-6 = game rounds
   playerId: number | null;
   changes: MapChange[];
+  research?: number; // track advanced one level by playerId (0-5: Terraforming … Science); changes is then []
 }
+
+export type ResearchLevels = Record<number, number[]>; // playerId -> level on each of the 6 tracks
 
 export interface MapTimeline {
   layoutKey: MapLayoutKey;
   planets: PlanetMap; // the map before anything was built
   steps: MapStep[];
+  // Research levels each player starts with (faction bonuses). Absent on
+  // timelines stored before research was tracked (version 1).
+  research?: ResearchLevels;
 }
+
+export const RESEARCH_TRACKS = 6;
 
 const STRUCTURE_NAMES: Record<number, string> = { 1: 'Satellite', 2: 'Gaiaformer', 50: 'Shuttle' };
 export const structureName = (id: number) => STRUCTURE_NAMES[id] ?? getBuildingName(id);
@@ -127,7 +136,10 @@ function layoutFor(hexes: string[]): MapLayoutKey | null {
   }) ?? null;
 }
 
-type BgaEvent = { type: string; args?: Record<string, unknown> & { map?: BgaMap | unknown[] } };
+type BgaEvent = {
+  type: string;
+  args?: Record<string, unknown> & { map?: BgaMap | unknown[]; player?: { research?: unknown } };
+};
 
 // Some notifications carry an empty `map` ([] or {}).
 const hasMap = (e: BgaEvent) => !!e.args?.map && !Array.isArray(e.args.map) && Object.keys(e.args.map).length > 0;
@@ -149,6 +161,7 @@ export function buildMapTimeline(logs: { data: BgaEvent[] }[]): MapTimeline | nu
   const startPlanets: Record<string, number> = { ...initial.planets };
   const state: State = { planets: { ...startPlanets }, structures: {} };
   const steps: MapStep[] = [];
+  const research: ResearchLevels = {};
   let round = 0;
 
   for (const e of events) {
@@ -156,6 +169,23 @@ export function buildMapTimeline(logs: { data: BgaEvent[] }[]): MapTimeline | nu
     const args = e.args ?? {};
     const playerId = args.playerId != null ? Number(args.playerId) : args.player_id != null ? Number(args.player_id) : null;
     let next: State | null = null;
+
+    // Faction starting levels: args.player.research is [unused, track 1 … track 6].
+    if (e.type === 'notifyChooseRace' && playerId != null) {
+      const levels = args.player?.research;
+      research[playerId] = Array.isArray(levels) && levels.length > RESEARCH_TRACKS
+        ? levels.slice(1, RESEARCH_TRACKS + 1).map((l) => Number(l) || 0)
+        : Array(RESEARCH_TRACKS).fill(0);
+      continue;
+    }
+    if (e.type === 'notifyResearch' && playerId != null) {
+      const track = Number(args.whichResearch) - 1;
+      if (track >= 0 && track < RESEARCH_TRACKS) {
+        research[playerId] ??= Array(RESEARCH_TRACKS).fill(0);
+        steps.push({ round: round + 1, playerId, changes: [], research: track });
+      }
+      continue;
+    }
 
     if (hasMap(e)) {
       next = readSnapshot(args.map as BgaMap);
@@ -170,7 +200,7 @@ export function buildMapTimeline(logs: { data: BgaEvent[] }[]): MapTimeline | nu
     const changes = diff(state, next);
     if (!changes.length) continue;
     // Lost Fleet setup rotates sectors before anything is built: still the empty board.
-    if (!steps.length && !Object.keys(next.structures).length) {
+    if (!steps.some((s) => s.changes.length) && !Object.keys(next.structures).length) {
       Object.assign(startPlanets, next.planets);
       state.planets = { ...next.planets };
       continue;
@@ -185,15 +215,39 @@ export function buildMapTimeline(logs: { data: BgaEvent[] }[]): MapTimeline | nu
   }
 
   const planets: PlanetMap = Object.fromEntries(Object.entries(startPlanets).filter(([, t]) => t > 0));
-  return { layoutKey, planets, steps };
+  return { layoutKey, planets, steps, research };
 }
 
-// Caption of each step ("Mine", "Trading Station → Research Lab", …), derived
-// from the changes so they don't have to be stored.
+// Research levels after each number of steps (out[0] = starting levels), or
+// null for a timeline without research (stored before it was tracked).
+export function researchFrames(timeline: MapTimeline): ResearchLevels[] | null {
+  if (!timeline.research) return null;
+  let levels: ResearchLevels = Object.fromEntries(Object.entries(timeline.research).map(([id, l]) => [id, [...l]]));
+  const out = [levels];
+  for (const step of timeline.steps) {
+    if (step.research != null && step.playerId != null) {
+      const own = [...(levels[step.playerId] ?? Array(RESEARCH_TRACKS).fill(0))];
+      own[step.research]++;
+      levels = { ...levels, [step.playerId]: own };
+    }
+    out.push(levels);
+  }
+  return out;
+}
+
+const trackName = (track: number) => RESEARCH_TRACK_SHORT_NAMES[track + 1] ?? `Track ${track + 1}`;
+
+// Caption of each step ("Mine", "Trading Station → Research Lab",
+// "Navigation 1 → 2", …), derived from the changes so they don't have to be stored.
 export function stepLabels(timeline: MapTimeline): string[] {
   const planets = { ...timeline.planets };
   const structures: StructureMap = {};
-  return timeline.steps.map((step) => {
+  const levels = researchFrames(timeline);
+  return timeline.steps.map((step, i) => {
+    if (step.research != null) {
+      const level = step.playerId != null ? levels?.[i + 1][step.playerId]?.[step.research] : undefined;
+      return level != null ? `${trackName(step.research)} ${level - 1} → ${level}` : `${trackName(step.research)} +1`;
+    }
     const { label } = describe(step.changes, structures, step.playerId);
     applyChanges(planets, structures, step.changes);
     return label;
@@ -204,19 +258,21 @@ export function stepLabels(timeline: MapTimeline): string[] {
 // Compact JSON: hexes as q, r numbers, players as indexes into `p`, pieces as
 // flat [buildingId, playerIndex, fed (0/1)] triples. Bump the version when
 // the format or the timeline logic changes, so stored rows can be rebuilt.
+// Version 2 added research: starting levels (`r`) and research steps.
 
-export const MAP_TIMELINE_VERSION = 1;
+export const MAP_TIMELINE_VERSION = 2;
 
 // [q, r, new planet type or null, flat piece triples (omitted = unchanged, [] = none left)]
 type StoredChange = [number, number, number | null] | [number, number, number | null, number[]];
-// [round, player index (-1 = none), changes]
-type StoredStep = [number, number, StoredChange[]];
+// [round, player index (-1 = none), changes, research track advanced (research steps only)]
+type StoredStep = [number, number, StoredChange[]] | [number, number, StoredChange[], number];
 
 export interface StoredMapTimeline {
   l: MapLayoutKey;
   p: number[]; // BGA player ids
   m: number[]; // starting planets as flat q, r, planetType triples
   s: StoredStep[];
+  r?: number[]; // starting research levels, 6 per player in `p` order (version 2+)
 }
 
 const parseHex = (k: string) => k.split(',').map(Number) as [number, number];
@@ -228,27 +284,34 @@ export function encodeMapTimeline(t: MapTimeline): StoredMapTimeline {
     if (!players.includes(id)) players.push(id);
     return players.indexOf(id);
   };
-  const steps: StoredStep[] = t.steps.map((step) => [
-    step.round,
-    index(step.playerId),
-    step.changes.map((c): StoredChange => {
+  // Players with research levels come first, so `r` lines up with the start of `p`.
+  for (const id of Object.keys(t.research ?? {})) index(Number(id));
+  const steps: StoredStep[] = t.steps.map((step): StoredStep => {
+    const changes = step.changes.map((c): StoredChange => {
       const [q, r] = parseHex(c.hex);
       if (!c.structures) return [q, r, c.planet ?? null];
       return [q, r, c.planet ?? null, c.structures.flatMap((s) => [s.buildingId, index(s.playerId), s.fed ? 1 : 0])];
-    }),
-  ]);
-  return {
+    });
+    const player = index(step.playerId);
+    return step.research != null ? [step.round, player, changes, step.research] : [step.round, player, changes];
+  });
+  const stored: StoredMapTimeline = {
     l: t.layoutKey,
     p: players,
     m: Object.entries(t.planets).flatMap(([k, type]) => [...parseHex(k), type]),
     s: steps,
   };
+  if (t.research) {
+    const withResearch = Object.keys(t.research).length;
+    stored.r = players.slice(0, withResearch).flatMap((id) => t.research![id]);
+  }
+  return stored;
 }
 
 export function decodeMapTimeline(stored: StoredMapTimeline): MapTimeline {
   const planets: PlanetMap = {};
   for (let i = 0; i < stored.m.length; i += 3) planets[hexKey(stored.m[i], stored.m[i + 1])] = stored.m[i + 2];
-  const steps: MapStep[] = stored.s.map(([round, player, changes]) => ({
+  const steps: MapStep[] = stored.s.map(([round, player, changes, track]) => ({
     round,
     playerId: player < 0 ? null : stored.p[player],
     changes: changes.map(([q, r, planet, pieces]) => {
@@ -262,6 +325,26 @@ export function decodeMapTimeline(stored: StoredMapTimeline): MapTimeline {
       }
       return change;
     }),
+    ...(track != null ? { research: track } : {}),
   }));
-  return { layoutKey: stored.l, planets, steps };
+  const timeline: MapTimeline = { layoutKey: stored.l, planets, steps };
+  if (stored.r) {
+    timeline.research = {};
+    for (let i = 0; i * RESEARCH_TRACKS < stored.r.length; i++) {
+      timeline.research[stored.p[i]] = stored.r.slice(i * RESEARCH_TRACKS, (i + 1) * RESEARCH_TRACKS);
+    }
+  }
+  return timeline;
+}
+
+// The map after each number of steps (out[0] = the empty board).
+export function mapFrames(timeline: MapTimeline): { planets: PlanetMap; structures: StructureMap }[] {
+  const planets = { ...timeline.planets };
+  const structures: StructureMap = {};
+  const out = [{ planets: { ...planets }, structures: { ...structures } }];
+  for (const step of timeline.steps) {
+    applyChanges(planets, structures, step.changes);
+    out.push({ planets: { ...planets }, structures: { ...structures } });
+  }
+  return out;
 }

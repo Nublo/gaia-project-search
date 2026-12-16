@@ -15,7 +15,7 @@ export default async function GamePage({ params }: { params: Promise<{ tableId: 
   if (!Number.isInteger(tableId)) notFound();
   const game = await prisma.game.findUnique({
     where: { tableId },
-    select: { replay: { select: { mapTimeline: true } }, players: { select: { playerId: true, playerName: true, raceId: true} } },
+    select: { isLostFleet: true, replay: { select: { mapTimeline: true } }, players: { select: { playerId: true, playerName: true, raceId: true} } },
   });
   if (!game) notFound();
 
@@ -25,7 +25,12 @@ export default async function GamePage({ params }: { params: Promise<{ tableId: 
     <div className="min-h-screen bg-slate-950 px-3 py-4 sm:px-4">
       <div className="mx-auto max-w-[770px] space-y-3">
         {timeline ? (
-          <GameMapTimeline timeline={timeline} players={game.players.map((p) => ({ ...p, raceName: getRaceName(p.raceId) }))} tableId={tableId} />
+          <GameMapTimeline
+            timeline={timeline}
+            players={game.players.map((p) => ({ ...p, raceName: getRaceName(p.raceId) }))}
+            tableId={tableId}
+            lostFleet={game.isLostFleet}
+          />
         ) : (
           <div className="flex items-center justify-between gap-3 rounded-lg bg-slate-900 p-4">
             <p className="text-slate-300">This game&apos;s log has no galaxy map to replay.</p>

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { TechBoardSurface } from '@/components/TechBoard';
@@ -8,13 +8,14 @@ import { RoundBoardSurface } from '@/components/RoundScoringBoard';
 import { ShipBoards } from '@/components/LostFleetShips';
 import { BoosterSlots } from '@/components/BoosterRow';
 import { MapCanvas } from '@/components/GalaxyMap';
-import { BgaLink, TimelineMap, type TimelinePlayer } from '@/components/GameMapTimeline';
+import { BgaLink, TimelineMap, openingPos, type TimelinePlayer } from '@/components/GameMapTimeline';
+import { RaceBoards, ResearchMarkers } from '@/components/ReplayBoards';
 import { RACE_IMAGE_FILES } from '@/components/SearchCriteriaSummary';
 import { TilePlacementProvider, useTilePlacement } from '@/components/tile-placement';
 import { BUILDER_GROUPS, type SlotRows } from '@/lib/builder-groups';
 import { mapLayoutKey, type BuildingMap, type PlanetMap } from '@/lib/galaxy-map';
 import { getRaceName } from '@/lib/gaia-constants';
-import type { MapTimeline } from '@/lib/map-timeline';
+import { mapFrames, researchFrames, type MapTimeline } from '@/lib/map-timeline';
 
 interface Props {
   players: number;
@@ -61,6 +62,11 @@ export default function GameSetupView({
 }: Props) {
   const placement = useTilePlacement(BUILDER_GROUPS, slots, lostFleet, players);
   const [copied, setCopied] = useState(false);
+  // One replay position for the map, research markers and player boards.
+  const [pos, setPos] = useState(() => (timeline ? openingPos(timeline) : 0));
+  const frames = useMemo(() => (timeline ? mapFrames(timeline) : null), [timeline]);
+  const research = useMemo(() => (timeline ? researchFrames(timeline) : null), [timeline]);
+  const levels = research?.[pos];
 
   function copyLink() {
     navigator.clipboard?.writeText(window.location.href).then(
@@ -127,11 +133,15 @@ export default function GameSetupView({
         {/* Both boards are close to square, so equal columns give equal heights. */}
         <div className="grid gap-3 lg:grid-cols-2">
           <Panel title="Technologies">
-            <TechBoardSurface lostFleet={lostFleet} className="w-full" />
+            <TechBoardSurface
+              lostFleet={lostFleet}
+              className="w-full"
+              markers={levels && <ResearchMarkers levels={levels} players={timelinePlayers} />}
+            />
           </Panel>
           <Panel title="Galaxy map">
             {timeline ? (
-              <TimelineMap timeline={timeline} players={timelinePlayers} className="w-full" />
+              <TimelineMap timeline={timeline} players={timelinePlayers} pos={pos} onPosChange={setPos} className="w-full" />
             ) : (
               <div className="flex-1 flex items-center">
                 <MapCanvas layoutKey={mapLayoutKey(players, lostFleet, largeMap)} planets={planets} buildings={buildings} className="w-full" />
@@ -139,6 +149,12 @@ export default function GameSetupView({
             )}
           </Panel>
         </div>
+
+        {frames && timelinePlayers.length > 0 && (
+          <Panel title="Player boards">
+            <RaceBoards players={timelinePlayers} structures={frames[pos].structures} levels={levels} />
+          </Panel>
+        )}
 
         {lostFleet && (
           <Panel title="Lost Fleet ships">

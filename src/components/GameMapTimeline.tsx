@@ -3,9 +3,10 @@
 import { useMemo, useState } from 'react';
 import Image from 'next/image';
 import { MapCanvas } from '@/components/GalaxyMap';
+import { RaceBoards, ResearchBoard } from '@/components/ReplayBoards';
 import { RACE_IMAGE_FILES } from '@/components/SearchCriteriaSummary';
 import { raceSpriteRow } from '@/lib/galaxy-map';
-import { applyChanges, stepLabels, type MapTimeline, type StructureMap } from '@/lib/map-timeline';
+import { mapFrames, researchFrames, stepLabels, type MapTimeline } from '@/lib/map-timeline';
 
 export interface TimelinePlayer {
   playerId: number;
@@ -30,9 +31,26 @@ export function BgaLink({ tableId }: { tableId: number }) {
   );
 }
 
+// Where a replay opens: the end of setup (starting buildings placed, round 1 not begun).
+export const openingPos = (timeline: MapTimeline) => timeline.steps.filter((s) => s.round === 0).length;
+
 // /timeline/[tableId]: the players row, with the BGA link at its right end,
-// above the timeline map.
-export default function GameMapTimeline({ timeline, players, tableId }: { timeline: MapTimeline; players: TimelinePlayer[]; tableId: number }) {
+// above the timeline map, then the research board and player boards at the
+// same point of the game.
+export default function GameMapTimeline({
+  timeline,
+  players,
+  tableId,
+  lostFleet,
+}: {
+  timeline: MapTimeline;
+  players: TimelinePlayer[];
+  tableId: number;
+  lostFleet: boolean;
+}) {
+  const [pos, setPos] = useState(() => openingPos(timeline));
+  const frames = useMemo(() => mapFrames(timeline), [timeline]);
+  const research = useMemo(() => researchFrames(timeline), [timeline]);
   return (
     <section className="rounded-lg bg-slate-900 p-3 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -57,29 +75,37 @@ export default function GameMapTimeline({ timeline, players, tableId }: { timeli
         </ul>
         <BgaLink tableId={tableId} />
       </div>
-      <TimelineMap timeline={timeline} players={players} />
+      <TimelineMap timeline={timeline} players={players} pos={pos} onPosChange={setPos} />
+      {research && <ResearchBoard levels={research[pos]} players={players} lostFleet={lostFleet} />}
+      <RaceBoards players={players} structures={frames[pos].structures} levels={research?.[pos]} />
     </section>
   );
 }
 
 // Galaxy map of a stored game with a slider over its timeline: far left is
-// the empty board, far right the final position, one stop per map change.
-export function TimelineMap({ timeline, players, className = '' }: { timeline: MapTimeline; players: TimelinePlayer[]; className?: string }) {
+// the empty board, far right the final position, one stop per map change or
+// research advance. Pass pos/onPosChange to share the position with other
+// boards; otherwise it keeps its own.
+export function TimelineMap({
+  timeline,
+  players,
+  className = '',
+  pos: controlledPos,
+  onPosChange,
+}: {
+  timeline: MapTimeline;
+  players: TimelinePlayer[];
+  className?: string;
+  pos?: number;
+  onPosChange?: (pos: number) => void;
+}) {
   const { steps } = timeline;
-  // Opens at the end of setup: starting buildings placed, round 1 not begun.
-  const [pos, setPos] = useState(() => steps.filter((s) => s.round === 0).length);
+  const [ownPos, setOwnPos] = useState(() => openingPos(timeline));
+  const pos = controlledPos ?? ownPos;
+  const setPos = onPosChange ?? setOwnPos;
 
   // Map after each number of steps (frames[0] = empty board).
-  const frames = useMemo(() => {
-    const planets = { ...timeline.planets };
-    const structures: StructureMap = {};
-    const out = [{ planets: { ...planets }, structures: { ...structures } }];
-    for (const step of steps) {
-      applyChanges(planets, structures, step.changes);
-      out.push({ planets: { ...planets }, structures: { ...structures } });
-    }
-    return out;
-  }, [timeline, steps]);
+  const frames = useMemo(() => mapFrames(timeline), [timeline]);
 
   const labels = useMemo(() => stepLabels(timeline), [timeline]);
   const byId = useMemo(() => new Map(players.map((p) => [p.playerId, p])), [players]);

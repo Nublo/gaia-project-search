@@ -1,5 +1,6 @@
 'use client';
 
+import type { ReactNode } from 'react';
 import Image from 'next/image';
 import { BoardSurface, TileList, type SurfaceSlot } from '@/components/tile-placement';
 import { TECH_LAYOUT, TERRA_FEDERATION_GROUP } from '@/lib/builder-groups';
@@ -10,8 +11,9 @@ const SLOTS: SurfaceSlot[] = [
   { group: TERRA_FEDERATION_GROUP.key, index: 0, rect: TECH_LAYOUT.terraformingFederation, idleBorder: 'border-white/60' },
 ];
 
-// The board with its tiles, shared by /builder and the read-only /game-setup view.
-export function TechBoardSurface({ lostFleet, className = '' }: { lostFleet: boolean; className?: string }) {
+// The board with its tiles, shared by /builder and the read-only /game-setup
+// view (which lays the replay's research markers over it).
+export function TechBoardSurface({ lostFleet, className = '', markers }: { lostFleet: boolean; className?: string; markers?: ReactNode }) {
   const colonize = TECH_LAYOUT.lostFleetColonizeTile;
   return (
     <BoardSurface
@@ -21,15 +23,18 @@ export function TechBoardSurface({ lostFleet, className = '' }: { lostFleet: boo
       className={`rounded overflow-hidden ${className}`}
       slots={SLOTS}
       overlay={
-        // Lost Fleet has no QIC actions — its colonize tile covers them on the board.
-        lostFleet && (
-          <div
-            style={{ top: `${colonize.top}%`, left: `${colonize.left}%`, width: `${colonize.width}%`, height: `${colonize.height}%` }}
-            className="absolute pointer-events-none"
-          >
-            <Image src="/techboard/colonizeTile.webp" alt="Lost Fleet colonize tile" fill className="object-fill" />
-          </div>
-        )
+        <>
+          {/* Lost Fleet has no QIC actions — its colonize tile covers them on the board. */}
+          {lostFleet && (
+            <div
+              style={{ top: `${colonize.top}%`, left: `${colonize.left}%`, width: `${colonize.width}%`, height: `${colonize.height}%` }}
+              className="absolute pointer-events-none"
+            >
+              <Image src="/techboard/colonizeTile.webp" alt="Lost Fleet colonize tile" fill className="object-fill" />
+            </div>
+          )}
+          {markers}
+        </>
       }
     />
   );

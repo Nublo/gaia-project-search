@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { layoutHexKeys } from '@/lib/galaxy-map';
-import { buildMapTimeline, decodeMapTimeline, encodeMapTimeline, stepLabels } from '@/lib/map-timeline';
+import { buildMapTimeline, decodeMapTimeline, encodeMapTimeline, researchFrames, stepLabels } from '@/lib/map-timeline';
 
 // A BGA map snapshot over the base 2 player layout: every hex empty space
 // except `planets`, with `buildings` on their hexes.
@@ -86,5 +86,48 @@ describe('encodeMapTimeline / decodeMapTimeline', () => {
     const stored = encodeMapTimeline(timeline);
     expect(stored.p).toEqual([A, B]);
     expect(decodeMapTimeline(JSON.parse(JSON.stringify(stored)))).toEqual(timeline);
+  });
+});
+
+describe('research', () => {
+  const withResearch = [
+    { data: [{ type: 'notifyChooseRace', args: { playerId: A, player: { research: [0, 0, 1, 0, 0, 0, 0] } } }] },
+    { data: [{ type: 'notifyChooseRace', args: { playerId: B, player: { research: [0, 0, 0, 0, 0, 0, 0] } } }] },
+    ...logs.slice(0, 2),
+    { data: [{ type: 'notifyResearch', args: { playerId: A, whichResearch: 2 } }] },
+    ...logs.slice(2),
+    { data: [{ type: 'notifyResearch', args: { player_id: B, whichResearch: 6 } }] },
+  ];
+  const timeline = buildMapTimeline(withResearch)!;
+
+  it('keeps starting levels and makes a step per advance', () => {
+    expect(timeline.research).toEqual({ [A]: [0, 1, 0, 0, 0, 0], [B]: [0, 0, 0, 0, 0, 0] });
+    expect(timeline.steps.filter((s) => s.research != null).map((s) => [s.round, s.playerId, s.research, s.changes])).toEqual([
+      [1, A, 1, []],
+      [2, B, 5, []],
+    ]);
+  });
+
+  it('replays levels and labels the advances', () => {
+    const frames = researchFrames(timeline)!;
+    expect(frames).toHaveLength(timeline.steps.length + 1);
+    expect(frames[0][A]).toEqual([0, 1, 0, 0, 0, 0]);
+    expect(frames[3][A]).toEqual([0, 2, 0, 0, 0, 0]);
+    expect(frames.at(-1)![B]).toEqual([0, 0, 0, 0, 0, 1]);
+    expect(stepLabels(timeline)).toEqual(['Mine', 'Mine', 'Navigation 1 → 2', 'Gaiaformer', 'Mine → Trading Station', 'Gaia planet formed', 'Science 0 → 1']);
+  });
+
+  it('round-trips through the stored form', () => {
+    const stored = encodeMapTimeline(timeline);
+    expect(stored.r).toHaveLength(12);
+    expect(decodeMapTimeline(JSON.parse(JSON.stringify(stored)))).toEqual(timeline);
+  });
+
+  it('has no research for a timeline stored before it was tracked', () => {
+    const v1 = encodeMapTimeline(buildMapTimeline(logs)!);
+    delete v1.r;
+    const decoded = decodeMapTimeline(v1);
+    expect(decoded.research).toBeUndefined();
+    expect(researchFrames(decoded)).toBeNull();
   });
 });
