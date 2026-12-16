@@ -13,7 +13,7 @@ import type { BGAClient } from '../bga-client'
 const LOADED = { log: {}, board: { some: 'board' } }
 
 /** Runs one page of games; `loads[i]` says whether game i+1's replay page loads. */
-async function run(loads: boolean[]) {
+async function run(loads: boolean[], maxBoardFetches?: number) {
   const getGameReplay = vi.fn(async (id: string) => {
     if (!loads[Number(id) - 1]) throw new Error(`Game data did not load on the archive page for table ${id}`)
     return LOADED
@@ -26,7 +26,7 @@ async function run(loads: boolean[]) {
       data: { tables: page === 1 ? loads.map((_, i) => ({ table_id: String(i + 1) })) : [] },
     })),
   }
-  const collector = new GameCollector(client as unknown as BGAClient, { onProgress: () => {} })
+  const collector = new GameCollector(client as unknown as BGAClient, { onProgress: () => {}, maxBoardFetches })
   const settled = collector.collectPlayerGames(1).catch((e: unknown) => e)
   await vi.runAllTimersAsync()
   return { result: await settled, getGameReplay }
@@ -61,5 +61,35 @@ describe('replay page failures', () => {
     const some = Array(MAX_REPLAY_FAILURES - 1).fill(false)
     const { result } = await run([...some, true, ...some])
     expect(result).not.toBeInstanceOf(Error)
+  })
+})
+
+describe('board fetch budget', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.resetAllMocks()
+    parseGameLog.mockReturnValue({})
+  })
+  afterEach(() => { vi.useRealTimers() })
+
+  it('skips stored games once the budget is used, but still fetches new games', async () => {
+    // games 1-3 stored without a board, 4 new, 5 stored without a board
+    state.mockImplementation(async (id: number) => (id === 4 ? 'missing' : 'board'))
+    const { result, getGameReplay } = await run([true, true, true, true, true], 2)
+    expect(getGameReplay.mock.calls.map(([id]) => id)).toEqual(['1', '2', '4'])
+    expect(result).toMatchObject({ boardAttempts: 2, boardsFetched: 2, boardsDeferred: 2, newGames: 1 })
+  })
+
+  it('counts failed board fetches against the budget', async () => {
+    state.mockResolvedValue('board')
+    const { result, getGameReplay } = await run([false, true, true], 1)
+    expect(getGameReplay).toHaveBeenCalledTimes(1)
+    expect(result).toMatchObject({ boardAttempts: 1, boardsDeferred: 2 })
+  })
+
+  it('a budget of 0 fetches no boards', async () => {
+    state.mockResolvedValue('board')
+    const { getGameReplay } = await run([true, true], 0)
+    expect(getGameReplay).not.toHaveBeenCalled()
   })
 })

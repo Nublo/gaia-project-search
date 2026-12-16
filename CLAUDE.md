@@ -176,7 +176,7 @@ npx tsx scripts/push-to-remote.ts
 
 **BGA Rate Limit**: ~100 game log views per day per account. The collector detects this immediately and stops cleanly. Re-run next day or use multiple accounts.
 
-**Replay page instead of logs.html**: games are read from their BGA replay page (`BGAClient.getGameReplay()`), which gives the same log (`g_gamelogs`) plus the starting board (`gameui.gamedatas.board`); it falls back to `logs.html` (no board) on anything but the limit. Already-stored games without a starting board are re-fetched once to add it (`gameCollectionState()` → `storeStartBoard()`); a `board: null` marker means the replay page wasn't available, so it isn't tried again. Each re-fetch costs a replay view.
+**Replay page instead of logs.html**: games are read from their BGA replay page (`BGAClient.getGameReplay()`), which gives the same log (`g_gamelogs`) plus the starting board (`gameui.gamedatas.board`); it falls back to `logs.html` (no board) on anything but the limit. Already-stored games without a starting board are re-fetched once to add it (`gameCollectionState()` → `storeStartBoard()`); a `board: null` marker means the replay page wasn't available, so it isn't tried again. Each re-fetch costs a replay view, so `collect-parallel.ts` caps them at `BOARD_FETCHES_PER_ACCOUNT` (20) per account per run, passed to each `collect-player.ts` as `BOARD_FETCH_BUDGET` (unset = no cap); past it, stored games are skipped and keep their turn for a later run.
 
 ## Automated Daily Collection
 

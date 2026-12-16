@@ -12,6 +12,10 @@ export interface CollectionStats {
   boardsFetched: number;
   /** ...of which got a board setup (the rest have no map timeline to show it with). */
   setupsAdded: number;
+  /** Replay views spent on already-stored games (loaded or not). */
+  boardAttempts: number;
+  /** Stored games left without a board because maxBoardFetches was used up. */
+  boardsDeferred: number;
   skippedGames: number;
   failedGames: number;
   rateLimited: boolean;
@@ -32,6 +36,12 @@ export class RateLimitError extends Error {
 export interface CollectionOptions {
   rateLimit?: number; // Delay in ms between requests (default: 3000ms)
   maxPages?: number;  // Max pages per player (default: unlimited)
+  /**
+   * Max replay views to spend re-fetching boards for already-stored games
+   * (default: unlimited). Past it, those games are skipped so the daily view
+   * budget goes to new games; they get their board on a later run.
+   */
+  maxBoardFetches?: number;
   onProgress?: (message: string) => void; // Progress callback
 }
 
@@ -50,6 +60,7 @@ export class GameCollector {
     this.options = {
       rateLimit: options.rateLimit ?? 3000,
       maxPages: options.maxPages ?? Infinity,
+      maxBoardFetches: options.maxBoardFetches ?? Infinity,
       onProgress: options.onProgress ?? ((msg) => console.log(msg)),
     };
   }
@@ -66,6 +77,8 @@ export class GameCollector {
       newGamesLostFleet: 0,
       boardsFetched: 0,
       setupsAdded: 0,
+      boardAttempts: 0,
+      boardsDeferred: 0,
       skippedGames: 0,
       failedGames: 0,
       rateLimited: false,
@@ -132,7 +145,13 @@ export class GameCollector {
           }
 
           try {
+            if (state === 'board' && stats.boardAttempts >= this.options.maxBoardFetches) {
+              this.options.onProgress(`      ⏭️  Game ${tableId} exists without a board setup — board budget used, skipping`);
+              stats.boardsDeferred++;
+              continue;
+            }
             if (state === 'board') {
+              stats.boardAttempts++;
               this.options.onProgress(`      🧩 Game ${tableId} exists without a board setup — fetching it...`);
               await this.delay(100 + Math.random() * 400);
               let board: unknown;
