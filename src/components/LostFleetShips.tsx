@@ -28,10 +28,12 @@ export function ShipBoards({
   players,
   className = '',
   takenArtifacts,
+  takenFederations,
 }: {
   players: number;
   className?: string;
   takenArtifacts?: Set<number>; // replay: artifacts claimed so far, removed from Twilight
+  takenFederations?: Set<number>; // replay: federation tokens taken so far (a ship has one copy of its own)
 }) {
   const inPlay = shipsInPlay(players);
   const ships = SHIP_ORDER.flatMap((type) => inPlay.filter((s) => s.type === type));
@@ -46,7 +48,10 @@ export function ShipBoards({
           style={{ aspectRatio: `${ship.width} / ${ship.height}` }}
           className="@container rounded overflow-hidden"
           slots={shipSlots(ship, players)}
-          hidden={takenArtifacts && ((group, tileId) => group === ARTIFACT_GROUP.key && takenArtifacts.has(tileId))}
+          hidden={(group, tileId) =>
+            (group === ARTIFACT_GROUP.key && !!takenArtifacts?.has(tileId)) ||
+            (group === SHIP_FEDERATION_GROUP.key && !!takenFederations?.has(tileId))
+          }
           overlay={
             // The ship art has an empty name banner in its top-left corner.
             <span className="absolute left-[1.5%] top-[2%] pointer-events-none font-bold uppercase tracking-wide text-white text-[2.2cqw]">

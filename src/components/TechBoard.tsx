@@ -18,11 +18,13 @@ export function TechBoardSurface({
   className = '',
   markers,
   takenTechs,
+  federationTaken = false,
 }: {
   lostFleet: boolean;
   className?: string;
   markers?: ReactNode;
   takenTechs?: Set<number>; // advanced techs taken so far in a replay: removed from the board
+  federationTaken?: boolean; // replay: the token on top of Terraforming is gone
 }) {
   const colonize = TECH_LAYOUT.lostFleetColonizeTile;
   return (
@@ -32,7 +34,9 @@ export function TechBoardSurface({
       aspect="aspect-[1220/1311]"
       className={`rounded overflow-hidden ${className}`}
       slots={SLOTS}
-      hidden={takenTechs && ((group, tileId) => group === 'advanced' && takenTechs.has(tileId))}
+      hidden={(group, tileId) =>
+        (group === 'advanced' && !!takenTechs?.has(tileId)) || (group === TERRA_FEDERATION_GROUP.key && federationTaken)
+      }
       overlay={
         <>
           {/* Lost Fleet has no QIC actions — its colonize tile covers them on the board. */}

@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import Image from 'next/image';
 import { MapCanvas } from '@/components/GalaxyMap';
-import { RaceBoards, ResearchBoard } from '@/components/ReplayBoards';
+import { RaceBoards, ResearchBoard, playerTiles } from '@/components/ReplayBoards';
 import { RACE_IMAGE_FILES } from '@/components/SearchCriteriaSummary';
 import { raceSpriteRow } from '@/lib/galaxy-map';
 import { mapFrames, researchFrames, stepLabels, type MapTimeline } from '@/lib/map-timeline';
@@ -51,6 +51,7 @@ export default function GameMapTimeline({
   const [pos, setPos] = useState(() => openingPos(timeline));
   const frames = useMemo(() => mapFrames(timeline), [timeline]);
   const research = useMemo(() => researchFrames(timeline), [timeline]);
+  const tiles = useMemo(() => playerTiles(timeline, pos, players, lostFleet), [timeline, pos, players, lostFleet]);
   return (
     <section className="rounded-lg bg-slate-900 p-3 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -77,7 +78,7 @@ export default function GameMapTimeline({
       </div>
       <TimelineMap timeline={timeline} players={players} pos={pos} onPosChange={setPos} />
       {research && <ResearchBoard levels={research[pos]} players={players} lostFleet={lostFleet} />}
-      <RaceBoards players={players} structures={frames[pos].structures} levels={research?.[pos]} />
+      <RaceBoards players={players} structures={frames[pos].structures} levels={research?.[pos]} tiles={tiles} />
     </section>
   );
 }

@@ -6,15 +6,30 @@ import { TECH_LAYOUT } from '@/lib/builder-groups';
 import {
   ARTIFACT_IMAGES,
   ARTIFACT_NAMES,
+  ADVANCED_TECH_LABELS,
+  FEDERATION_TOKEN_IMAGES,
+  FEDERATION_TOKEN_NAMES,
   FINAL_SCORING_NAMES,
   PLANET_NAMES,
   RESEARCH_TRACK_SHORT_NAMES,
+  STANDARD_TECH_LABELS,
+  federationTokenFlippedImage,
+  getAdvancedTechImage,
+  getStandardTechImage,
   type ArtifactType,
   type FinalScoringType,
 } from '@/lib/gaia-constants';
 import { finalScoringValue, planetCounts, type MapState } from '@/lib/final-scoring';
 import { TRACK_MARKER_W, counterSpot, trackSpot, type Spot } from '@/lib/round-board-markers';
-import type { ResearchLevels, StructureMap } from '@/lib/map-timeline';
+import {
+  claimedArtifacts,
+  isAdvancedTech,
+  takenFederations,
+  takenTechs,
+  type MapTimeline,
+  type ResearchLevels,
+  type StructureMap,
+} from '@/lib/map-timeline';
 import {
   GAIAFORMER_SLOTS,
   RACE_BOARD_ASPECT,
@@ -88,27 +103,77 @@ function Token({ src, place, title }: { src: string; place: TokenPlace; title: s
   );
 }
 
-/** A tile a player has taken, shown in the area below their board (artifacts now; techs to come). */
+/** A tile a player has taken, shown in the area below their board. */
 export interface PlayerTile {
   key: string;
   src: string;
   title: string;
+  w: number; // % of the area's width
+  cover?: { src: string; title: string }; // the advanced tech on top of a standard one
 }
 
-export const artifactTile = (id: number): PlayerTile => ({
-  key: `artifact-${id}`,
-  src: `/artifacts/${ARTIFACT_IMAGES[id as ArtifactType]}`,
-  title: `Artifact: ${ARTIFACT_NAMES[id as ArtifactType] ?? id}`,
-});
+const TECH_W = 11;
+const FEDERATION_W = 6.8; // as tall as a tech tile
 
-// The tiles a player has taken, in the order they took them.
+const techImage = (id: number, lostFleet: boolean) =>
+  isAdvancedTech(id)
+    ? { src: `/advanced-techs/${getAdvancedTechImage(id, lostFleet)}`, title: `Advanced tech: ${ADVANCED_TECH_LABELS[id]}` }
+    : { src: `/standart-techs/${getStandardTechImage(id, lostFleet)}`, title: `Standard tech: ${STANDARD_TECH_LABELS[id] ?? id}` };
+
+/** What each player has taken in the first `pos` steps: techs, then federation tokens, then artifacts. */
+export function playerTiles(timeline: MapTimeline, pos: number, players: TimelinePlayer[], lostFleet: boolean): Record<number, PlayerTile[]> {
+  const techs = takenTechs(timeline, pos);
+  const federations = takenFederations(timeline, pos);
+  const artifacts = claimedArtifacts(timeline, pos);
+  return Object.fromEntries(
+    players.map(({ playerId }) => [
+      playerId,
+      [
+        ...(techs[playerId] ?? []).map(({ tech, coveredBy }) => ({
+          key: `tech-${tech}`,
+          ...techImage(tech, lostFleet),
+          w: TECH_W,
+          ...(coveredBy != null ? { cover: techImage(coveredBy, lostFleet) } : {}),
+        })),
+        // A player can have several copies of a token.
+        ...(federations[playerId] ?? []).map(({ token, flipped }, i) => ({
+          key: `federation-${i}`,
+          src: `/federationTokens/${flipped ? federationTokenFlippedImage(token) : FEDERATION_TOKEN_IMAGES[token]}`,
+          title: `Federation token: ${FEDERATION_TOKEN_NAMES[token] ?? token}${flipped ? ' (used)' : ''}`,
+          w: FEDERATION_W,
+        })),
+        ...(artifacts[playerId] ?? []).map((id) => ({
+          key: `artifact-${id}`,
+          src: `/artifacts/${ARTIFACT_IMAGES[id as ArtifactType]}`,
+          title: `Artifact: ${ARTIFACT_NAMES[id as ArtifactType] ?? id}`,
+          w: TECH_W,
+        })),
+      ],
+    ])
+  );
+}
+
+// The tiles a player has taken. An advanced tech fully covers its standard tech
+// (named in its tooltip).
 function PlayerArea({ tiles }: { tiles: PlayerTile[] }) {
   return (
-    <div className="flex flex-wrap items-center gap-[1.5%] min-h-[3.25rem] rounded border border-dashed border-slate-600 bg-slate-900/40 p-[1.5%]">
+    <div className="flex flex-wrap items-start gap-x-[1.2%] gap-y-1.5 min-h-[3.25rem] rounded border border-dashed border-slate-600 bg-slate-900/40 p-[1.5%]">
       {tiles.length === 0 && <span className="text-xs text-slate-500 px-1">No tiles taken yet</span>}
       {tiles.map((t) => (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img key={t.key} src={t.src} alt={t.title} title={t.title} className="w-[13%] h-auto drop-shadow" draggable={false} />
+        <div key={t.key} className="relative" style={{ width: `${t.w}%` }}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={t.src} alt={t.title} title={t.title} className="w-full h-auto drop-shadow" draggable={false} />
+          {t.cover && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={t.cover.src}
+              alt={t.cover.title}
+              title={`${t.cover.title} (covers ${t.title})`}
+              className="absolute inset-0 w-full h-full"
+              draggable={false}
+            />
+          )}
+        </div>
       ))}
     </div>
   );

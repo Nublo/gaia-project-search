@@ -4,7 +4,7 @@
 // Each change becomes one step, so the map can be replayed from the empty
 // board (step 0) to the final position. Research advances and tech gains are
 // steps too (no map change), so the boards can be replayed alongside the map.
-import { ADVANCED_TECH_LABELS, ARTIFACT_NAMES, RESEARCH_TRACK_SHORT_NAMES, STANDARD_TECH_LABELS, getBuildingName, type ArtifactType } from '@/lib/gaia-constants';
+import { ADVANCED_TECH_LABELS, ARTIFACT_NAMES, FEDERATION_TOKEN_NAMES, GLEENS_FEDERATION_TOKEN, RESEARCH_TRACK_SHORT_NAMES, RaceId, STANDARD_TECH_LABELS, getBuildingName, type ArtifactType } from '@/lib/gaia-constants';
 import { MAP_LAYOUT_KEYS, hexKey, layoutHexKeys, type MapLayoutKey, type PlanetMap } from '@/lib/galaxy-map';
 
 // One piece on a hex: buildingId (1 satellite, 2 gaiaformer, 4-9 buildings,
@@ -29,7 +29,10 @@ export interface MapStep {
   changes: MapChange[];
   research?: number; // track advanced one level by playerId (0-5: Terraforming … Science); changes is then []
   tech?: number; // tech tile taken by playerId (standard 1-9 and Lost Fleet 40-42, advanced 10-24 / 30-35); changes is then []
+  covers?: number; // advanced techs: the standard tech it was put on
   artifact?: number; // Lost Fleet artifact claimed by playerId (1-13); changes is then []
+  federation?: number; // federation token gained by playerId (fedTokenId); changes is then []
+  flips?: number; // advanced tech or research to level 5: the federation token turned face down (fedTokenId)
 }
 
 export type ResearchLevels = Record<number, number[]>; // playerId -> level on each of the 6 tracks
@@ -159,8 +162,21 @@ function layoutFor(hexes: string[]): MapLayoutKey | null {
   }) ?? null;
 }
 
+// The federation token on top of Terraforming, from what it gave: BGA doesn't log
+// its id. Gleens without a QIC Academy get ore instead of token 2's QIC.
+function trackFederation(gain: string): number | null {
+  const vp = Number(/\[VP(\d+)\]/.exec(gain)?.[1]);
+  if (vp === 12) return 1;
+  if (vp === 8) return gain.includes('POWER') ? 3 : 2;
+  if (vp === 7) return gain.includes('GOLD') ? 5 : 4;
+  return vp === 6 ? 6 : null;
+}
+
+const PLANETARY_INSTITUTE = 9;
+
 type BgaEvent = {
   type: string;
+  log?: string;
   args?: Record<string, unknown> & { map?: BgaMap | unknown[]; player?: { research?: unknown } };
 };
 
@@ -186,6 +202,8 @@ export function buildMapTimeline(logs: { data: BgaEvent[] }[]): MapTimeline | nu
   const steps: MapStep[] = [];
   const research: ResearchLevels = {};
   let round = 0;
+  let gleens: number | null = null;
+  let lastFederationGain = '';
 
   for (const e of events) {
     if (e.type === 'notifyRoundEnd') round++;
@@ -195,6 +213,7 @@ export function buildMapTimeline(logs: { data: BgaEvent[] }[]): MapTimeline | nu
 
     // Faction starting levels: args.player.research is [unused, track 1 … track 6].
     if (e.type === 'notifyChooseRace' && playerId != null) {
+      if (Number(args.raceId) === RaceId.GLEENS) gleens = playerId;
       const levels = args.player?.research;
       research[playerId] = Array.isArray(levels) && levels.length > RESEARCH_TRACKS
         ? levels.slice(1, RESEARCH_TRACKS + 1).map((l) => Number(l) || 0)
@@ -203,7 +222,22 @@ export function buildMapTimeline(logs: { data: BgaEvent[] }[]): MapTimeline | nu
     }
     if (e.type === 'notifyGainTech' && playerId != null) {
       const techId = Number(args.techId);
-      if (techId > 0) steps.push({ round: round + 1, playerId, changes: [], tech: techId });
+      const covers = Number(args.coverupTechId);
+      const flips = Number(args.fedTokenId);
+      if (techId > 0) {
+        steps.push({ round: round + 1, playerId, changes: [], tech: techId, ...(covers > 0 ? { covers } : {}), ...(covers > 0 && flips > 0 ? { flips } : {}) });
+      }
+      continue;
+    }
+    if (e.type === 'notifyTakeFedToken' && playerId != null) {
+      const federation = Number(args.fedTokenId);
+      if (federation > 0) steps.push({ round: round + 1, playerId, changes: [], federation });
+      continue;
+    }
+    if (e.type === 'notifyGainResource' && e.log?.startsWith('Federation token')) lastFederationGain = String(args.gainStr ?? '');
+    if (e.type === 'notifyGeneric' && playerId != null && e.log?.includes('federation token from the research track')) {
+      const federation = trackFederation(lastFederationGain);
+      if (federation) steps.push({ round: round + 1, playerId, changes: [], federation });
       continue;
     }
     if (e.type === 'notifyDiscard' && playerId != null && args.artifactTokenId != null) {
@@ -215,7 +249,9 @@ export function buildMapTimeline(logs: { data: BgaEvent[] }[]): MapTimeline | nu
       const track = Number(args.whichResearch) - 1;
       if (track >= 0 && track < RESEARCH_TRACKS) {
         research[playerId] ??= Array(RESEARCH_TRACKS).fill(0);
-        steps.push({ round: round + 1, playerId, changes: [], research: track });
+        // Reaching level 5 turns a federation token face down.
+        const flips = Number(args.fedTokenId);
+        steps.push({ round: round + 1, playerId, changes: [], research: track, ...(flips > 0 ? { flips } : {}) });
       }
       continue;
     }
@@ -260,6 +296,10 @@ export function buildMapTimeline(logs: { data: BgaEvent[] }[]): MapTimeline | nu
       if (c.planet != null) state.planets[c.hex] = c.planet;
     }
     state.structures = next.structures;
+    // The Gleens' own token comes with their Planetary Institute.
+    if (e.type === 'notifyUpgrade' && playerId === gleens && Number(args.buildingId) === PLANETARY_INSTITUTE) {
+      steps.push({ round: stepRound, playerId, changes: [], federation: GLEENS_FEDERATION_TOKEN });
+    }
   }
 
   const planets: PlanetMap = Object.fromEntries(Object.entries(startPlanets).filter(([, t]) => t > 0));
@@ -297,6 +337,7 @@ export function stepLabels(timeline: MapTimeline): string[] {
       return level != null ? `${trackName(step.research)} ${level - 1} → ${level}` : `${trackName(step.research)} +1`;
     }
     if (step.artifact != null) return `Artifact: ${ARTIFACT_NAMES[step.artifact as ArtifactType] ?? step.artifact}`;
+    if (step.federation != null) return `Federation token: ${FEDERATION_TOKEN_NAMES[step.federation] ?? step.federation}`;
     if (step.tech != null) {
       return isAdvancedTech(step.tech)
         ? `Advanced tech: ${ADVANCED_TECH_LABELS[step.tech]}`
@@ -314,19 +355,28 @@ export function stepLabels(timeline: MapTimeline): string[] {
 // the format or the timeline logic changes, so stored rows can be rebuilt.
 // Version 2 added research: starting levels (`r`) and research steps.
 // Version 3 added tech-gain and artifact steps and sector tiles (`t`).
+// Version 4 added the tech an advanced tech covers and federation token steps.
+// Version 5 added the federation token an advanced tech or level 5 turns face down.
 
-export const MAP_TIMELINE_VERSION = 3;
+export const MAP_TIMELINE_VERSION = 5;
 
 // [q, r, new planet type or null, flat piece triples (omitted = unchanged, [] = none left)]
 type StoredChange = [number, number, number | null] | [number, number, number | null, number[]];
 // [round, player index (-1 = none), changes, research track advanced (research steps only)]
 // or, for a tech gain, [round, player index, [], null, techId]
+// or, for an advanced tech, [round, player index, [], null, techId, null, null, covered techId]
 // or, for an artifact, [round, player index, [], null, null, artifactId]
+// or, for a federation token, [round, player index, [], null, null, null, fedTokenId]
+// An advanced tech or research step that turns a federation token face down
+// has its fedTokenId at index 8 (the gaps before it null).
 type StoredStep =
   | [number, number, StoredChange[]]
   | [number, number, StoredChange[], number]
   | [number, number, StoredChange[], null, number]
-  | [number, number, StoredChange[], null, null, number];
+  | [number, number, StoredChange[], null, number, null, null, number]
+  | [number, number, StoredChange[], null, null, number]
+  | [number, number, StoredChange[], null, null, null, number]
+  | [number, number, StoredChange[], number | null, number | null, null, null, number | null, number];
 
 export interface StoredMapTimeline {
   l: MapLayoutKey;
@@ -398,7 +448,13 @@ export function encodeMapTimeline(t: MapTimeline): StoredMapTimeline {
     });
     const player = index(step.playerId);
     if (step.artifact != null) return [step.round, player, changes, null, null, step.artifact];
-    if (step.tech != null) return [step.round, player, changes, null, step.tech];
+    if (step.federation != null) return [step.round, player, changes, null, null, null, step.federation];
+    if (step.flips != null) return [step.round, player, changes, step.research ?? null, step.tech ?? null, null, null, step.covers ?? null, step.flips];
+    if (step.tech != null) {
+      return step.covers != null
+        ? [step.round, player, changes, null, step.tech, null, null, step.covers]
+        : [step.round, player, changes, null, step.tech];
+    }
     return step.research != null ? [step.round, player, changes, step.research] : [step.round, player, changes];
   });
   const stored: StoredMapTimeline = {
@@ -419,7 +475,7 @@ export function encodeMapTimeline(t: MapTimeline): StoredMapTimeline {
 export function decodeMapTimeline(stored: StoredMapTimeline): MapTimeline {
   const planets: PlanetMap = {};
   for (let i = 0; i < stored.m.length; i += 3) planets[hexKey(stored.m[i], stored.m[i + 1])] = stored.m[i + 2];
-  const steps: MapStep[] = stored.s.map(([round, player, changes, track, tech, artifact]) => ({
+  const steps: MapStep[] = stored.s.map(([round, player, changes, track, tech, artifact, federation, covers, flips]) => ({
     round,
     playerId: player < 0 ? null : stored.p[player],
     changes: changes.map(([q, r, planet, pieces]) => {
@@ -435,7 +491,10 @@ export function decodeMapTimeline(stored: StoredMapTimeline): MapTimeline {
     }),
     ...(track != null ? { research: track } : {}),
     ...(tech != null ? { tech } : {}),
+    ...(covers != null ? { covers } : {}),
     ...(artifact != null ? { artifact } : {}),
+    ...(federation != null ? { federation } : {}),
+    ...(flips != null ? { flips } : {}),
   }));
   const timeline: MapTimeline = { layoutKey: stored.l, planets, steps };
   if (stored.t) timeline.sectors = decodeSectors(stored.t, layoutHexKeys(stored.l));
@@ -470,6 +529,50 @@ export function claimedArtifacts(timeline: MapTimeline, pos: number): Record<num
 /** Advanced techs taken in the first `pos` steps (they leave the board). */
 export function takenAdvancedTechs(timeline: MapTimeline, pos: number): Set<number> {
   return new Set(timeline.steps.slice(0, pos).flatMap((s) => (s.tech != null && isAdvancedTech(s.tech) ? [s.tech] : [])));
+}
+
+export interface PlayerTech {
+  tech: number;
+  coveredBy?: number; // the advanced tech put on it
+}
+
+/**
+ * Techs each player has taken in the first `pos` steps, in the order taken. An
+ * advanced tech sits on the standard tech it covers; it's listed on its own
+ * when that isn't known (rows older than version 4, players who left the game).
+ */
+export function takenTechs(timeline: MapTimeline, pos: number): Record<number, PlayerTech[]> {
+  const out: Record<number, PlayerTech[]> = {};
+  for (const { tech, covers, playerId } of timeline.steps.slice(0, pos)) {
+    if (tech == null || playerId == null) continue;
+    const own = (out[playerId] ??= []);
+    const under = covers != null ? own.find((t) => t.tech === covers && t.coveredBy == null) : undefined;
+    if (under) under.coveredBy = tech;
+    else own.push({ tech });
+  }
+  return out;
+}
+
+export interface PlayerFederation {
+  token: number; // fedTokenId
+  flipped: boolean; // turned face down for an advanced tech or a level 5
+}
+
+/**
+ * Federation tokens each player has gained in the first `pos` steps. A flip
+ * turns the first face-up copy of its token face down.
+ */
+export function takenFederations(timeline: MapTimeline, pos: number): Record<number, PlayerFederation[]> {
+  const out: Record<number, PlayerFederation[]> = {};
+  for (const s of timeline.steps.slice(0, pos)) {
+    if (s.playerId == null) continue;
+    if (s.federation != null) (out[s.playerId] ??= []).push({ token: s.federation, flipped: false });
+    if (s.flips != null) {
+      const token = out[s.playerId]?.find((f) => f.token === s.flips && !f.flipped);
+      if (token) token.flipped = true;
+    }
+  }
+  return out;
 }
 
 export const LAST_ROUND = 6;

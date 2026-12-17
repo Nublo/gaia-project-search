@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { layoutHexKeys } from '@/lib/galaxy-map';
-import { buildMapTimeline, claimedArtifacts, decodeMapTimeline, encodeMapTimeline, finishedRounds, mapFrames, researchFrames, stepLabels, takenAdvancedTechs } from '@/lib/map-timeline';
+import { buildMapTimeline, claimedArtifacts, decodeMapTimeline, encodeMapTimeline, finishedRounds, mapFrames, researchFrames, stepLabels, takenAdvancedTechs, takenFederations, takenTechs } from '@/lib/map-timeline';
 
 // A BGA map snapshot over the base 2 player layout: every hex empty space
 // except `planets`, with `buildings` on their hexes.
@@ -174,6 +174,46 @@ describe('techs', () => {
 
   it('round-trips through the stored form', () => {
     expect(decodeMapTimeline(encodeMapTimeline(timeline))).toEqual(timeline);
+  });
+});
+
+describe('player tiles', () => {
+  const ev = (type: string, args: Record<string, unknown>, log = '') => ({ data: [{ type, args, log }] });
+  const timeline = buildMapTimeline([
+    ev('notifyChooseRace', { playerId: B, raceId: 4, player: { research: [0, 0, 1, 0, 0, 0, 0] } }),
+    ...logs.slice(0, 4),
+    ev('notifyGainTech', { playerId: A, techId: 3, coverupTechId: 0 }),
+    ev('notifyGainTech', { playerId: A, techId: 7, coverupTechId: 0 }),
+    ev('notifyTakeFedToken', { playerId: A, fedTokenId: 4 }),
+    ev('notifyGainTech', { playerId: A, techId: 21, coverupTechId: 3, fedTokenId: 4 }),
+    ev('notifyGainResource', { playerId: A, gainStr: '[VP8][POWER2]' }, 'Federation token: ${player_name} gains ${gainStr}'),
+    ev('notifyScore', { playerId: A, vp: 5 }),
+    ev('notifyGeneric', { playerId: A }, '${player_name} gains the federation token from the research track'),
+    ev('notifyUpgrade', { q: -6, r: 1, playerId: B, buildingId: 9 }),
+    ev('notifyGainTech', { playerId: B, techId: 22, coverupTechId: 0 }),
+    ev('notifyTakeFedToken', { playerId: A, fedTokenId: 4 }),
+    ev('notifyResearch', { playerId: A, whichResearch: 1, fedTokenId: 3 }),
+  ])!;
+  const end = timeline.steps.length;
+
+  it('puts an advanced tech on the standard tech it covers', () => {
+    const i = timeline.steps.findIndex((s) => s.tech === 21);
+    expect(takenTechs(timeline, i)).toEqual({ [A]: [{ tech: 3 }, { tech: 7 }] });
+    expect(takenTechs(timeline, end)).toEqual({ [A]: [{ tech: 3, coveredBy: 21 }, { tech: 7 }], [B]: [{ tech: 22 }] });
+  });
+
+  it('collects formed, Terraforming and Gleens federation tokens', () => {
+    const i = timeline.steps.findIndex((s) => s.tech === 21);
+    expect(takenFederations(timeline, i)).toEqual({ [A]: [{ token: 4, flipped: false }] });
+    expect(takenFederations(timeline, end)).toEqual({
+      [A]: [{ token: 4, flipped: true }, { token: 3, flipped: true }, { token: 4, flipped: false }],
+      [B]: [{ token: 7, flipped: false }],
+    });
+    expect(stepLabels(timeline)).toContain('Federation token: 7 VP + 2 Ore');
+  });
+
+  it('round-trips through the stored form', () => {
+    expect(decodeMapTimeline(JSON.parse(JSON.stringify(encodeMapTimeline(timeline))))).toEqual(timeline);
   });
 });
 

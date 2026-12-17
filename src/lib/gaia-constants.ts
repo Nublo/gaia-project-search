@@ -347,6 +347,10 @@ export const FEDERATION_TOKEN_IMAGES: Record<number, string> = {
   17: '17_7vp2tBowl3.png',
 };
 
+// Face-down (red) side, in /public/federationTokens/flipped/: a token turned
+// over to take an advanced tech or reach level 5. Token 1 starts red.
+export const federationTokenFlippedImage = (id: number) => `flipped/${FEDERATION_TOKEN_IMAGES[id].replace(/\.\w+$/, '')}_flipped.webp`;
+
 export const GLEENS_FEDERATION_TOKEN = 7;
 
 export function isLostFleetFederationToken(id: number): boolean {

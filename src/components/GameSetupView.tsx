@@ -9,14 +9,14 @@ import { ShipBoards } from '@/components/LostFleetShips';
 import { BoosterSlots } from '@/components/BoosterRow';
 import { MapCanvas } from '@/components/GalaxyMap';
 import { BgaLink, TimelineMap, openingPos, type TimelinePlayer } from '@/components/GameMapTimeline';
-import { FinalScoringMarkers, PlanetCounters, RaceBoards, ResearchMarkers, artifactTile, type PlayerTile } from '@/components/ReplayBoards';
+import { FinalScoringMarkers, PlanetCounters, RaceBoards, ResearchMarkers, playerTiles } from '@/components/ReplayBoards';
 import { COUNTER_GAP, COUNTER_W, EXT_PLANET_SPOTS, PLANET_SPOTS } from '@/lib/round-board-markers';
 import { RACE_IMAGE_FILES } from '@/components/SearchCriteriaSummary';
 import { TilePlacementProvider, useTilePlacement } from '@/components/tile-placement';
 import { BUILDER_GROUPS, ROUND_LAYOUT, type SlotRows } from '@/lib/builder-groups';
 import { mapLayoutKey, type BuildingMap, type PlanetMap } from '@/lib/galaxy-map';
 import { RaceId, getRaceName } from '@/lib/gaia-constants';
-import { claimedArtifacts, finishedRounds, mapFrames, researchFrames, takenAdvancedTechs, type MapTimeline } from '@/lib/map-timeline';
+import { claimedArtifacts, finishedRounds, mapFrames, researchFrames, takenAdvancedTechs, takenFederations, type MapTimeline } from '@/lib/map-timeline';
 
 interface Props {
   players: number;
@@ -72,13 +72,12 @@ export default function GameSetupView({
   const lantids = timelinePlayers.find((p) => p.raceId === RaceId.LANTIDS)?.playerId;
   const artifacts = useMemo(() => (timeline ? claimedArtifacts(timeline, pos) : {}), [timeline, pos]);
   const takenArtifacts = useMemo(() => new Set(Object.values(artifacts).flat()), [artifacts]);
-  // What each player has taken, for the area below their board (Lost Fleet artifacts for now).
-  const playerTiles = useMemo(() => {
-    if (!lostFleet) return undefined;
-    const out: Record<number, PlayerTile[]> = {};
-    for (const [id, list] of Object.entries(artifacts)) out[Number(id)] = list.map(artifactTile);
-    return out;
-  }, [artifacts, lostFleet]);
+  const takenFederationTokens = useMemo(() => new Set(timeline ? Object.values(takenFederations(timeline, pos)).flat().map((f) => f.token) : []), [timeline, pos]);
+  // What each player has taken, for the area below their board.
+  const tiles = useMemo(
+    () => (timeline ? playerTiles(timeline, pos, timelinePlayers, lostFleet) : undefined),
+    [timeline, pos, timelinePlayers, lostFleet]
+  );
   const replayMap = frames && timeline ? { ...frames[pos], sectors: timeline.sectors, lantids, artifacts } : null;
   const takenTechs = useMemo(() => (timeline ? takenAdvancedTechs(timeline, pos) : undefined), [timeline, pos]);
   // Lost Fleet's extension is drawn at 57.02% of the board's width.
@@ -154,6 +153,8 @@ export default function GameSetupView({
               className="w-full"
               markers={levels && <ResearchMarkers levels={levels} players={timelinePlayers} />}
               takenTechs={takenTechs}
+              // Whoever tops Terraforming takes the token there.
+              federationTaken={timelinePlayers.some((p) => levels?.[p.playerId]?.[0] === 5)}
             />
           </Panel>
           <Panel title="Galaxy map">
@@ -169,13 +170,13 @@ export default function GameSetupView({
 
         {frames && timelinePlayers.length > 0 && (
           <Panel title="Player boards">
-            <RaceBoards players={timelinePlayers} structures={frames[pos].structures} levels={levels} tiles={playerTiles} />
+            <RaceBoards players={timelinePlayers} structures={frames[pos].structures} levels={levels} tiles={tiles} />
           </Panel>
         )}
 
         {lostFleet && (
           <Panel title="Lost Fleet ships">
-            <ShipBoards players={players} className="!gap-3" takenArtifacts={timeline ? takenArtifacts : undefined} />
+            <ShipBoards players={players} className="!gap-3" takenArtifacts={takenArtifacts} takenFederations={takenFederationTokens} />
           </Panel>
         )}
 
