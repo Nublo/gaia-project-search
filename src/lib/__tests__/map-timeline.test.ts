@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { layoutHexKeys } from '@/lib/galaxy-map';
-import { buildMapTimeline, decodeMapTimeline, encodeMapTimeline, researchFrames, stepLabels } from '@/lib/map-timeline';
+import { buildMapTimeline, claimedArtifacts, decodeMapTimeline, encodeMapTimeline, finishedRounds, mapFrames, researchFrames, stepLabels, takenAdvancedTechs } from '@/lib/map-timeline';
 
 // A BGA map snapshot over the base 2 player layout: every hex empty space
 // except `planets`, with `buildings` on their hexes.
@@ -129,5 +129,89 @@ describe('research', () => {
     const decoded = decodeMapTimeline(v1);
     expect(decoded.research).toBeUndefined();
     expect(researchFrames(decoded)).toBeNull();
+  });
+});
+
+describe('finishedRounds', () => {
+  const step = (round: number) => ({ round, playerId: A, changes: [] });
+  const timeline = (rounds: number[]) => ({ layoutKey: 'base2' as const, planets: {}, steps: rounds.map(step) });
+
+  it('counts the rounds before the next step', () => {
+    const t = timeline([0, 0, 1, 1, 2, 3]);
+    expect([0, 1, 2, 3, 4, 5].map((pos) => finishedRounds(t, pos))).toEqual([0, 0, 0, 0, 1, 2]);
+  });
+
+  it('finishes round 6 at the end of a complete game only', () => {
+    expect(finishedRounds(timeline([0, 1, 6]), 3)).toBe(6);
+    expect(finishedRounds(timeline([0, 1, 4]), 3)).toBe(3);
+    expect(finishedRounds(timeline([]), 0)).toBe(0);
+  });
+});
+
+describe('techs', () => {
+  const withTechs = [
+    ...logs.slice(0, 4),
+    { data: [{ type: 'notifyGainTech', args: { playerId: A, techId: 3 } }] },
+    { data: [{ type: 'notifyGainTech', args: { playerId: B, techId: 21, coverupTechId: 3 } }] },
+    ...logs.slice(4),
+  ];
+  const timeline = buildMapTimeline(withTechs)!;
+
+  it('makes a step per tech taken, labelled standard or advanced', () => {
+    const techSteps = timeline.steps.filter((s) => s.tech != null);
+    expect(techSteps.map((s) => [s.playerId, s.tech])).toEqual([[A, 3], [B, 21]]);
+    const labels = stepLabels(timeline);
+    const i = timeline.steps.findIndex((s) => s.tech === 21);
+    expect(labels[i]).toMatch(/^Advanced tech/);
+    expect(labels[i - 1]).toMatch(/^Standard tech/);
+  });
+
+  it('takes advanced techs off the board from their step on', () => {
+    const i = timeline.steps.findIndex((s) => s.tech === 21);
+    expect(takenAdvancedTechs(timeline, i).size).toBe(0);
+    expect([...takenAdvancedTechs(timeline, i + 1)]).toEqual([21]);
+  });
+
+  it('round-trips through the stored form', () => {
+    expect(decodeMapTimeline(encodeMapTimeline(timeline))).toEqual(timeline);
+  });
+});
+
+describe('federations', () => {
+  it('adds the satellites and flags the buildings of a federation formed without a map snapshot', () => {
+    const timeline = buildMapTimeline([
+      ...logs.slice(0, 4),
+      { data: [{ type: 'notifyFormFederation', args: { playerId: B, buildings: [{ q: -6, r: 1 }], satellites: [{ q: -6, r: 2 }] } }] },
+    ])!;
+    const last = mapFrames(timeline).at(-1)!;
+    expect(last.structures['-6,1']).toEqual([{ buildingId: 4, playerId: B, fed: true }]);
+    expect(last.structures['-6,2']).toEqual([{ buildingId: 1, playerId: B, fed: true }]);
+    expect(stepLabels(timeline).at(-1)).toMatch(/^Federation/);
+  });
+});
+
+describe('sectors', () => {
+  it('has none when the log\'s map has no tile numbers', () => {
+    expect(buildMapTimeline(logs)!.sectors).toBeUndefined();
+  });
+});
+
+describe('artifacts', () => {
+  const timeline = buildMapTimeline([
+    ...logs.slice(0, 4),
+    { data: [{ type: 'notifyDiscard', args: { playerId: A, artifactTokenId: 1 } }] },
+    // A plain power discard isn't an artifact.
+    { data: [{ type: 'notifyDiscard', args: { playerId: B } }] },
+  ])!;
+
+  it('makes a step per artifact claimed', () => {
+    expect(timeline.steps.at(-1)).toMatchObject({ playerId: A, artifact: 1, changes: [] });
+    expect(stepLabels(timeline).at(-1)).toMatch(/^Artifact: .*Asteroid mine/);
+    expect(claimedArtifacts(timeline, timeline.steps.length - 1)).toEqual({});
+    expect(claimedArtifacts(timeline, timeline.steps.length)).toEqual({ [A]: [1] });
+  });
+
+  it('round-trips through the stored form', () => {
+    expect(decodeMapTimeline(encodeMapTimeline(timeline))).toEqual(timeline);
   });
 });

@@ -24,7 +24,15 @@ function shipSlots(ship: ShipLayout, players: number): SurfaceSlot[] {
 }
 
 // The ships in play with their tiles, shared by /builder and the read-only /game-setup view.
-export function ShipBoards({ players, className = '' }: { players: number; className?: string }) {
+export function ShipBoards({
+  players,
+  className = '',
+  takenArtifacts,
+}: {
+  players: number;
+  className?: string;
+  takenArtifacts?: Set<number>; // replay: artifacts claimed so far, removed from Twilight
+}) {
   const inPlay = shipsInPlay(players);
   const ships = SHIP_ORDER.flatMap((type) => inPlay.filter((s) => s.type === type));
   return (
@@ -38,6 +46,7 @@ export function ShipBoards({ players, className = '' }: { players: number; class
           style={{ aspectRatio: `${ship.width} / ${ship.height}` }}
           className="@container rounded overflow-hidden"
           slots={shipSlots(ship, players)}
+          hidden={takenArtifacts && ((group, tileId) => group === ARTIFACT_GROUP.key && takenArtifacts.has(tileId))}
           overlay={
             // The ship art has an empty name banner in its top-left corner.
             <span className="absolute left-[1.5%] top-[2%] pointer-events-none font-bold uppercase tracking-wide text-white text-[2.2cqw]">

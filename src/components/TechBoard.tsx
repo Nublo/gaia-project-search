@@ -13,7 +13,17 @@ const SLOTS: SurfaceSlot[] = [
 
 // The board with its tiles, shared by /builder and the read-only /game-setup
 // view (which lays the replay's research markers over it).
-export function TechBoardSurface({ lostFleet, className = '', markers }: { lostFleet: boolean; className?: string; markers?: ReactNode }) {
+export function TechBoardSurface({
+  lostFleet,
+  className = '',
+  markers,
+  takenTechs,
+}: {
+  lostFleet: boolean;
+  className?: string;
+  markers?: ReactNode;
+  takenTechs?: Set<number>; // advanced techs taken so far in a replay: removed from the board
+}) {
   const colonize = TECH_LAYOUT.lostFleetColonizeTile;
   return (
     <BoardSurface
@@ -22,6 +32,7 @@ export function TechBoardSurface({ lostFleet, className = '', markers }: { lostF
       aspect="aspect-[1220/1311]"
       className={`rounded overflow-hidden ${className}`}
       slots={SLOTS}
+      hidden={takenTechs && ((group, tileId) => group === 'advanced' && takenTechs.has(tileId))}
       overlay={
         <>
           {/* Lost Fleet has no QIC actions — its colonize tile covers them on the board. */}

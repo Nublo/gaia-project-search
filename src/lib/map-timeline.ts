@@ -2,9 +2,9 @@
 // (raw_game_log.rawLog.data.logs). Map-changing notifications carry a full map
 // snapshot (`args.map`); starting buildings and upgrades only carry the hex.
 // Each change becomes one step, so the map can be replayed from the empty
-// board (step 0) to the final position. Research advances are steps too
-// (no map change), so the research board can be replayed alongside the map.
-import { RESEARCH_TRACK_SHORT_NAMES, getBuildingName } from '@/lib/gaia-constants';
+// board (step 0) to the final position. Research advances and tech gains are
+// steps too (no map change), so the boards can be replayed alongside the map.
+import { ADVANCED_TECH_LABELS, ARTIFACT_NAMES, RESEARCH_TRACK_SHORT_NAMES, STANDARD_TECH_LABELS, getBuildingName, type ArtifactType } from '@/lib/gaia-constants';
 import { MAP_LAYOUT_KEYS, hexKey, layoutHexKeys, type MapLayoutKey, type PlanetMap } from '@/lib/galaxy-map';
 
 // One piece on a hex: buildingId (1 satellite, 2 gaiaformer, 4-9 buildings,
@@ -28,6 +28,8 @@ export interface MapStep {
   playerId: number | null;
   changes: MapChange[];
   research?: number; // track advanced one level by playerId (0-5: Terraforming … Science); changes is then []
+  tech?: number; // tech tile taken by playerId (standard 1-9 and Lost Fleet 40-42, advanced 10-24 / 30-35); changes is then []
+  artifact?: number; // Lost Fleet artifact claimed by playerId (1-13); changes is then []
 }
 
 export type ResearchLevels = Record<number, number[]>; // playerId -> level on each of the 6 tracks
@@ -39,7 +41,11 @@ export interface MapTimeline {
   // Research levels each player starts with (faction bonuses). Absent on
   // timelines stored before research was tracked (version 1).
   research?: ResearchLevels;
+  // Sector tile (BGA tileNum) of every hex. Absent before version 3.
+  sectors?: Record<string, number>;
 }
+
+export const isAdvancedTech = (techId: number) => techId in ADVANCED_TECH_LABELS;
 
 export const RESEARCH_TRACKS = 6;
 
@@ -48,6 +54,7 @@ export const structureName = (id: number) => STRUCTURE_NAMES[id] ?? getBuildingN
 
 interface BgaHex {
   planetType: number | string;
+  tileNum?: number | string;
   buildings?: { buildingId: number | string; playerId: number | string; isPartOfFed?: number | string }[];
 }
 type BgaMap = Record<string, Record<string, BgaHex>>;
@@ -116,6 +123,10 @@ function describe(changes: MapChange[], from: StructureMap, playerId: number | n
     const isNew = (s: MapStructure) => !before.some((b) => b.buildingId === s.buildingId && b.playerId === s.playerId);
     const added = c.structures?.find((s) => s.playerId === playerId && isNew(s)) ?? c.structures?.find(isNew);
     if (added) {
+      // A federation adds satellites and flags buildings in one step.
+      if (added.buildingId === 1 && changes.some((ch) => ch.structures?.some((s) => s.fed && s.buildingId >= 4))) {
+        return label('Federation', playerId ?? added.playerId);
+      }
       const upgraded = before.find((b) => b.playerId === added.playerId && b.buildingId >= 4 && added.buildingId >= 4);
       const name = upgraded ? `${structureName(upgraded.buildingId)} → ${structureName(added.buildingId)}` : structureName(added.buildingId);
       return label(name, playerId ?? added.playerId);
@@ -125,6 +136,18 @@ function describe(changes: MapChange[], from: StructureMap, playerId: number | n
   if (changes.some((c) => c.planet === 10)) return label('Lost Planet');
   if (changes.some((c) => c.structures?.some((s) => s.fed))) return label('Federation');
   return label('Map change');
+}
+
+// Each hex's sector tile, from a snapshot (tiles don't move once the game starts).
+function readSectors(map: BgaMap): Record<string, number> | undefined {
+  const sectors: Record<string, number> = {};
+  for (const [q, column] of Object.entries(map)) {
+    for (const [r, hex] of Object.entries(column)) {
+      if (hex.tileNum == null) return undefined;
+      sectors[hexKey(Number(q), Number(r))] = Number(hex.tileNum);
+    }
+  }
+  return sectors;
 }
 
 // The layout whose hexes are exactly this map's.
@@ -178,6 +201,16 @@ export function buildMapTimeline(logs: { data: BgaEvent[] }[]): MapTimeline | nu
         : Array(RESEARCH_TRACKS).fill(0);
       continue;
     }
+    if (e.type === 'notifyGainTech' && playerId != null) {
+      const techId = Number(args.techId);
+      if (techId > 0) steps.push({ round: round + 1, playerId, changes: [], tech: techId });
+      continue;
+    }
+    if (e.type === 'notifyDiscard' && playerId != null && args.artifactTokenId != null) {
+      const artifact = Number(args.artifactTokenId);
+      if (artifact > 0) steps.push({ round: round + 1, playerId, changes: [], artifact });
+      continue;
+    }
     if (e.type === 'notifyResearch' && playerId != null) {
       const track = Number(args.whichResearch) - 1;
       if (track >= 0 && track < RESEARCH_TRACKS) {
@@ -189,6 +222,21 @@ export function buildMapTimeline(logs: { data: BgaEvent[] }[]): MapTimeline | nu
 
     if (hasMap(e)) {
       next = readSnapshot(args.map as BgaMap);
+    } else if (e.type === 'notifyFormFederation' && playerId != null) {
+      // Lists the federation's buildings and new satellites; BGA doesn't always
+      // follow it with a map snapshot (e.g. a federation formed in the last turn).
+      const hexes = (list: unknown) => (Array.isArray(list) ? list : []).map((h: { q: unknown; r: unknown }) => hexKey(Number(h.q), Number(h.r)));
+      const structures = { ...state.structures };
+      for (const k of hexes(args.buildings)) {
+        structures[k] = (structures[k] ?? []).map((s) => (s.playerId === playerId ? { ...s, fed: true } : s));
+      }
+      for (const k of hexes(args.satellites)) {
+        const pieces = structures[k] ?? [];
+        if (!pieces.some((s) => s.playerId === playerId && s.buildingId === 1)) {
+          structures[k] = sortPieces([...pieces, { buildingId: 1, playerId, fed: true }]);
+        }
+      }
+      next = { planets: state.planets, structures };
     } else if ((e.type === 'notifyPlaceStartingBldg' || e.type === 'notifyUpgrade') && playerId != null) {
       const k = hexKey(Number(args.q), Number(args.r));
       const pieces = (state.structures[k] ?? []).filter((s) => s.playerId !== playerId || s.buildingId < 4);
@@ -215,7 +263,7 @@ export function buildMapTimeline(logs: { data: BgaEvent[] }[]): MapTimeline | nu
   }
 
   const planets: PlanetMap = Object.fromEntries(Object.entries(startPlanets).filter(([, t]) => t > 0));
-  return { layoutKey, planets, steps, research };
+  return { layoutKey, planets, steps, research, sectors: readSectors(first.args!.map as BgaMap) };
 }
 
 // Research levels after each number of steps (out[0] = starting levels), or
@@ -248,6 +296,12 @@ export function stepLabels(timeline: MapTimeline): string[] {
       const level = step.playerId != null ? levels?.[i + 1][step.playerId]?.[step.research] : undefined;
       return level != null ? `${trackName(step.research)} ${level - 1} → ${level}` : `${trackName(step.research)} +1`;
     }
+    if (step.artifact != null) return `Artifact: ${ARTIFACT_NAMES[step.artifact as ArtifactType] ?? step.artifact}`;
+    if (step.tech != null) {
+      return isAdvancedTech(step.tech)
+        ? `Advanced tech: ${ADVANCED_TECH_LABELS[step.tech]}`
+        : `Standard tech: ${STANDARD_TECH_LABELS[step.tech] ?? step.tech}`;
+    }
     const { label } = describe(step.changes, structures, step.playerId);
     applyChanges(planets, structures, step.changes);
     return label;
@@ -259,13 +313,20 @@ export function stepLabels(timeline: MapTimeline): string[] {
 // flat [buildingId, playerIndex, fed (0/1)] triples. Bump the version when
 // the format or the timeline logic changes, so stored rows can be rebuilt.
 // Version 2 added research: starting levels (`r`) and research steps.
+// Version 3 added tech-gain and artifact steps and sector tiles (`t`).
 
-export const MAP_TIMELINE_VERSION = 2;
+export const MAP_TIMELINE_VERSION = 3;
 
 // [q, r, new planet type or null, flat piece triples (omitted = unchanged, [] = none left)]
 type StoredChange = [number, number, number | null] | [number, number, number | null, number[]];
 // [round, player index (-1 = none), changes, research track advanced (research steps only)]
-type StoredStep = [number, number, StoredChange[]] | [number, number, StoredChange[], number];
+// or, for a tech gain, [round, player index, [], null, techId]
+// or, for an artifact, [round, player index, [], null, null, artifactId]
+type StoredStep =
+  | [number, number, StoredChange[]]
+  | [number, number, StoredChange[], number]
+  | [number, number, StoredChange[], null, number]
+  | [number, number, StoredChange[], null, null, number];
 
 export interface StoredMapTimeline {
   l: MapLayoutKey;
@@ -273,6 +334,49 @@ export interface StoredMapTimeline {
   m: number[]; // starting planets as flat q, r, planetType triples
   s: StoredStep[];
   r?: number[]; // starting research levels, 6 per player in `p` order (version 2+)
+  // Sector tiles (version 3+), flat tileNum, q, r triples: for a 19-hex sector
+  // (tileNum < 100) its centre hex, standing for every hex within 2 of it; for
+  // Lost Fleet's small tiles (ship and deep space tiles, tileNum >= 100) each hex.
+  t?: number[];
+}
+
+const SMALL_TILE = 100;
+const SECTOR_RADIUS = 2;
+export const hexDistance = (a: string, b: string) => {
+  const [aq, ar] = a.split(',').map(Number);
+  const [bq, br] = b.split(',').map(Number);
+  const dq = aq - bq;
+  const dr = ar - br;
+  return (Math.abs(dq) + Math.abs(dr) + Math.abs(dq + dr)) / 2;
+};
+
+// A 19-hex sector is stored as its centre: the one hex with every other hex
+// of the tile within 2. Returns null if a tile doesn't fit that shape.
+function encodeSectors(sectors: Record<string, number>): number[] | null {
+  const byTile: Record<number, string[]> = {};
+  for (const [k, tile] of Object.entries(sectors)) (byTile[tile] ??= []).push(k);
+  const out: number[] = [];
+  for (const [tileStr, hexes] of Object.entries(byTile)) {
+    const tile = Number(tileStr);
+    if (tile >= SMALL_TILE) {
+      for (const k of hexes) out.push(tile, ...parseHex(k));
+      continue;
+    }
+    const centre = hexes.find((c) => hexes.length === 19 && hexes.every((k) => hexDistance(c, k) <= SECTOR_RADIUS));
+    if (!centre) return null;
+    out.push(tile, ...parseHex(centre));
+  }
+  return out;
+}
+
+function decodeSectors(t: number[], hexes: string[]): Record<string, number> {
+  const sectors: Record<string, number> = {};
+  for (let i = 0; i < t.length; i += 3) {
+    const [tile, k] = [t[i], hexKey(t[i + 1], t[i + 2])];
+    if (tile >= SMALL_TILE) sectors[k] = tile;
+    else for (const h of hexes) if (hexDistance(h, k) <= SECTOR_RADIUS) sectors[h] = tile;
+  }
+  return sectors;
 }
 
 const parseHex = (k: string) => k.split(',').map(Number) as [number, number];
@@ -293,6 +397,8 @@ export function encodeMapTimeline(t: MapTimeline): StoredMapTimeline {
       return [q, r, c.planet ?? null, c.structures.flatMap((s) => [s.buildingId, index(s.playerId), s.fed ? 1 : 0])];
     });
     const player = index(step.playerId);
+    if (step.artifact != null) return [step.round, player, changes, null, null, step.artifact];
+    if (step.tech != null) return [step.round, player, changes, null, step.tech];
     return step.research != null ? [step.round, player, changes, step.research] : [step.round, player, changes];
   });
   const stored: StoredMapTimeline = {
@@ -305,13 +411,15 @@ export function encodeMapTimeline(t: MapTimeline): StoredMapTimeline {
     const withResearch = Object.keys(t.research).length;
     stored.r = players.slice(0, withResearch).flatMap((id) => t.research![id]);
   }
+  const sectors = t.sectors && encodeSectors(t.sectors);
+  if (sectors) stored.t = sectors;
   return stored;
 }
 
 export function decodeMapTimeline(stored: StoredMapTimeline): MapTimeline {
   const planets: PlanetMap = {};
   for (let i = 0; i < stored.m.length; i += 3) planets[hexKey(stored.m[i], stored.m[i + 1])] = stored.m[i + 2];
-  const steps: MapStep[] = stored.s.map(([round, player, changes, track]) => ({
+  const steps: MapStep[] = stored.s.map(([round, player, changes, track, tech, artifact]) => ({
     round,
     playerId: player < 0 ? null : stored.p[player],
     changes: changes.map(([q, r, planet, pieces]) => {
@@ -326,8 +434,11 @@ export function decodeMapTimeline(stored: StoredMapTimeline): MapTimeline {
       return change;
     }),
     ...(track != null ? { research: track } : {}),
+    ...(tech != null ? { tech } : {}),
+    ...(artifact != null ? { artifact } : {}),
   }));
   const timeline: MapTimeline = { layoutKey: stored.l, planets, steps };
+  if (stored.t) timeline.sectors = decodeSectors(stored.t, layoutHexKeys(stored.l));
   if (stored.r) {
     timeline.research = {};
     for (let i = 0; i * RESEARCH_TRACKS < stored.r.length; i++) {
@@ -347,4 +458,30 @@ export function mapFrames(timeline: MapTimeline): { planets: PlanetMap; structur
     out.push({ planets: { ...planets }, structures: { ...structures } });
   }
   return out;
+}
+
+/** Artifacts each player has claimed in the first `pos` steps. */
+export function claimedArtifacts(timeline: MapTimeline, pos: number): Record<number, number[]> {
+  const out: Record<number, number[]> = {};
+  for (const s of timeline.steps.slice(0, pos)) if (s.artifact != null && s.playerId != null) (out[s.playerId] ??= []).push(s.artifact);
+  return out;
+}
+
+/** Advanced techs taken in the first `pos` steps (they leave the board). */
+export function takenAdvancedTechs(timeline: MapTimeline, pos: number): Set<number> {
+  return new Set(timeline.steps.slice(0, pos).flatMap((s) => (s.tech != null && isAdvancedTech(s.tech) ? [s.tech] : [])));
+}
+
+export const LAST_ROUND = 6;
+
+/**
+ * Rounds already finished at a replay position (after `pos` steps): those
+ * before the round of the next step. At the end, the last round counts as
+ * finished only if the game reached round 6 (not an abandoned game).
+ */
+export function finishedRounds(timeline: MapTimeline, pos: number): number {
+  const { steps } = timeline;
+  if (pos < steps.length) return Math.max(0, steps[pos].round - 1);
+  const last = steps.at(-1)?.round ?? 0;
+  return last >= LAST_ROUND ? LAST_ROUND : Math.max(0, last - 1);
 }

@@ -3,7 +3,17 @@
 import Image from 'next/image';
 import type { TimelinePlayer } from '@/components/GameMapTimeline';
 import { TECH_LAYOUT } from '@/lib/builder-groups';
-import { RESEARCH_TRACK_SHORT_NAMES } from '@/lib/gaia-constants';
+import {
+  ARTIFACT_IMAGES,
+  ARTIFACT_NAMES,
+  FINAL_SCORING_NAMES,
+  PLANET_NAMES,
+  RESEARCH_TRACK_SHORT_NAMES,
+  type ArtifactType,
+  type FinalScoringType,
+} from '@/lib/gaia-constants';
+import { finalScoringValue, planetCounts, type MapState } from '@/lib/final-scoring';
+import { TRACK_MARKER_W, counterSpot, trackSpot, type Spot } from '@/lib/round-board-markers';
 import type { ResearchLevels, StructureMap } from '@/lib/map-timeline';
 import {
   GAIAFORMER_SLOTS,
@@ -78,9 +88,46 @@ function Token({ src, place, title }: { src: string; place: TokenPlace; title: s
   );
 }
 
+/** A tile a player has taken, shown in the area below their board (artifacts now; techs to come). */
+export interface PlayerTile {
+  key: string;
+  src: string;
+  title: string;
+}
+
+export const artifactTile = (id: number): PlayerTile => ({
+  key: `artifact-${id}`,
+  src: `/artifacts/${ARTIFACT_IMAGES[id as ArtifactType]}`,
+  title: `Artifact: ${ARTIFACT_NAMES[id as ArtifactType] ?? id}`,
+});
+
+// The tiles a player has taken, in the order they took them.
+function PlayerArea({ tiles }: { tiles: PlayerTile[] }) {
+  return (
+    <div className="flex flex-wrap items-center gap-[1.5%] min-h-[3.25rem] rounded border border-dashed border-slate-600 bg-slate-900/40 p-[1.5%]">
+      {tiles.length === 0 && <span className="text-xs text-slate-500 px-1">No tiles taken yet</span>}
+      {tiles.map((t) => (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img key={t.key} src={t.src} alt={t.title} title={t.title} className="w-[13%] h-auto drop-shadow" draggable={false} />
+      ))}
+    </div>
+  );
+}
+
 // One player's board: buildings still in supply (and gaiaformers, when the
-// research levels are known) on their slots.
-export function RaceBoard({ player, structures, gaiaLevel }: { player: TimelinePlayer; structures: StructureMap; gaiaLevel?: number }) {
+// research levels are known) on their slots, with the tiles they've taken
+// below it when `tiles` is given.
+export function RaceBoard({
+  player,
+  structures,
+  gaiaLevel,
+  tiles,
+}: {
+  player: TimelinePlayer;
+  structures: StructureMap;
+  gaiaLevel?: number;
+  tiles?: PlayerTile[];
+}) {
   const image = RACE_BOARD_IMAGES[player.raceName];
   const tokens = boardTokens(boardSupply(structures, player.playerId), player.raceName);
   const gaiaformers = gaiaLevel != null ? boardGaiaformers(structures, player.playerId, gaiaLevel) : 0;
@@ -98,16 +145,120 @@ export function RaceBoard({ player, structures, gaiaLevel }: { player: TimelineP
           <Token key={`gf-${i}`} src={playerTokenSrc(player.raceId, 'Gaiaformer')} place={place} title="Gaiaformer" />
         ))}
       </div>
+      {tiles && <PlayerArea tiles={tiles} />}
     </figure>
   );
 }
 
-export function RaceBoards({ players, structures, levels, className = '' }: { players: TimelinePlayer[]; structures: StructureMap; levels?: ResearchLevels | null; className?: string }) {
+export function RaceBoards({
+  players,
+  structures,
+  levels,
+  tiles,
+  className = '',
+}: {
+  players: TimelinePlayer[];
+  structures: StructureMap;
+  levels?: ResearchLevels | null;
+  tiles?: Record<number, PlayerTile[]>; // by player; omit for no tile areas
+  className?: string;
+}) {
   return (
     <div className={`grid gap-3 sm:grid-cols-2 ${className}`}>
       {players.map((p) => (
-        <RaceBoard key={p.playerId} player={p} structures={structures} gaiaLevel={levels?.[p.playerId]?.[3]} />
+        <RaceBoard
+          key={p.playerId}
+          player={p}
+          structures={structures}
+          gaiaLevel={levels?.[p.playerId]?.[3]}
+          tiles={tiles && (tiles[p.playerId] ?? [])}
+        />
       ))}
     </div>
+  );
+}
+
+// ---- Round & final scoring board ----
+
+function NumberedToken({ src, spot, w, label, title, textClass }: { src: string; spot: Spot; w: number; label: string; title: string; textClass: string }) {
+  return (
+    <div className="absolute pointer-events-auto" style={placeStyle(spot, w)} title={title}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={src} alt="" className="w-full h-auto drop-shadow" draggable={false} />
+      <span
+        className={`absolute inset-0 flex items-center justify-center font-black text-white leading-none [text-shadow:0_0_2px_#000,0_0_2px_#000,0_0_3px_#000] ${textClass}`}
+      >
+        {label}
+      </span>
+    </div>
+  );
+}
+
+/**
+ * How many planets of each type each player has built on, as numbered mine
+ * tokens on the planets' artwork (players side by side, only those with any).
+ * `spots` and sizes are in % of the surface they're laid over.
+ */
+export function PlanetCounters({
+  map,
+  players,
+  spots,
+  w,
+  gap,
+  textClass = 'text-[2.4cqw] pt-[0.6cqw]',
+}: {
+  map: MapState;
+  players: TimelinePlayer[];
+  spots: Record<number, Spot>;
+  w: number;
+  gap: number;
+  textClass?: string; // number size, in cqw of the surface's container
+}) {
+  const counts = players.map((p) => ({ p, counts: planetCounts(map, p.playerId) }));
+  return (
+    <>
+      {Object.entries(spots).flatMap(([type, spot]) => {
+        const here = counts.filter(({ counts: c }) => c[Number(type)]);
+        return here.map(({ p, counts: c }, i) => (
+          <NumberedToken
+            key={`${type}-${p.playerId}`}
+            src={playerTokenSrc(p.raceId, 'Mine')}
+            spot={counterSpot(spot, i, here.length, gap)}
+            w={w}
+            label={String(c[Number(type)])}
+            title={`${p.playerName}: ${c[Number(type)]} × ${PLANET_NAMES[Number(type)] ?? type}`}
+            textClass={textClass}
+          />
+        ));
+      })}
+    </>
+  );
+}
+
+/** Each player's progress on the two final scorings, as markers on the 0-10 tracks (+10 above ten). */
+export function FinalScoringMarkers({ map, players, finals }: { map: MapState; players: TimelinePlayer[]; finals: (number | null)[] }) {
+  return (
+    <>
+      {finals.flatMap((id, track) =>
+        id == null
+          ? []
+          : players.flatMap((p, seat) => {
+              const value = finalScoringValue(id, map, p.playerId);
+              if (value == null) return [];
+              const spot = trackSpot(track, value, seat);
+              return [
+                <NumberedToken
+                  key={`${track}-${p.playerId}`}
+                  src={playerTokenSrc(p.raceId, 'Sat')}
+                  spot={spot}
+                  w={TRACK_MARKER_W}
+                  label={spot.plus ? `+${spot.plus}` : ''}
+                  title={`${p.playerName}: ${value} (${FINAL_SCORING_NAMES[id as FinalScoringType] ?? 'final scoring'})`}
+                  textClass="text-[1.1cqw]"
+                />,
+              ];
+            })
+      )}
+    </>
   );
 }

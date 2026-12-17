@@ -355,7 +355,7 @@ export interface SurfaceSlot {
   idleBorder: string; // full literal Tailwind classes
 }
 
-function slotStyle(rect: SlotRect): React.CSSProperties {
+export function slotStyle(rect: SlotRect): React.CSSProperties {
   return {
     top: `${rect.top}%`,
     left: `${rect.left}%`,
@@ -374,6 +374,8 @@ export function BoardSurface({
   aspect,
   slots,
   overlay,
+  cover,
+  hidden,
   className = '',
   style,
 }: {
@@ -382,6 +384,8 @@ export function BoardSurface({
   aspect: string; // e.g. 'aspect-[1220/1311]'
   slots: SurfaceSlot[];
   overlay?: ReactNode; // rendered on the image, beneath the slots
+  cover?: ReactNode; // rendered above the slots and their tiles
+  hidden?: (group: string, tileId: number) => boolean; // read-only: tiles not to show (e.g. taken in a replay)
   className?: string;
   style?: React.CSSProperties;
 }) {
@@ -393,7 +397,7 @@ export function BoardSurface({
       {slots.map(({ group, index, rect, idleBorder }) => {
         const tileId = p.slots[group][index];
         if (p.readOnly) {
-          if (tileId == null) return null;
+          if (tileId == null || hidden?.(group, tileId)) return null;
           const tileLabel = p.group(group).labels[tileId];
           return (
             <div key={`${group}-${index}`} style={slotStyle(rect)} className="absolute" title={tileLabel}>
@@ -434,6 +438,7 @@ export function BoardSurface({
           </div>
         );
       })}
+      {cover}
     </div>
   );
 }

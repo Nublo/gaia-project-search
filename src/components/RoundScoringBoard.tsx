@@ -1,7 +1,8 @@
 'use client';
 
+import type { ReactNode } from 'react';
 import Image from 'next/image';
-import { BoardSurface, TileList, type SurfaceSlot } from '@/components/tile-placement';
+import { BoardSurface, TileList, slotStyle, type SurfaceSlot } from '@/components/tile-placement';
 import { ADVANCED_EXTENSION_SLOT, ROUND_LAYOUT } from '@/lib/builder-groups';
 
 const ROUND_SLOTS: SurfaceSlot[] = [
@@ -34,14 +35,23 @@ interface Props {
 }
 
 // The round board (plus the Lost Fleet extension) with its tiles, shared by
-// /builder and the read-only /game-setup view.
+// /builder and the read-only /game-setup view. In a replay, the scoring tiles
+// of finished rounds are covered, as on BGA.
 export function RoundBoardSurface({
   lostFleet,
   vpRequirement,
+  finishedRounds = 0,
+  markers,
+  extMarkers,
+  takenTechs,
   className = '',
 }: {
   lostFleet: boolean;
   vpRequirement: boolean;
+  finishedRounds?: number;
+  markers?: ReactNode; // replay: planet counters and final scoring markers
+  extMarkers?: ReactNode; // replay: counters on the Lost Fleet extension's planets
+  takenTechs?: Set<number>; // replay: advanced techs taken so far (the extension's tile disappears)
   className?: string;
 }) {
   const ext = ROUND_LAYOUT.lostFleetExtension;
@@ -51,7 +61,18 @@ export function RoundBoardSurface({
         image="/round-bonus/roundBoard.webp"
         alt="Gaia Project scoring board"
         aspect="aspect-[1068/1054]"
+        className="@container"
         slots={ROUND_SLOTS}
+        cover={
+          <>
+            {ROUND_LAYOUT.rounds.slice(0, finishedRounds).map((rect, i) => (
+              <div key={i} style={slotStyle(rect)} className="absolute pointer-events-none" title={`Round ${i + 1} finished`}>
+                <Image src="/round-bonus/placeholder.webp" alt={`Round ${i + 1} finished`} fill sizes="120px" className="object-contain" />
+              </div>
+            ))}
+            {markers}
+          </>
+        }
       />
       {/* Percentage margins resolve against the parent's width, i.e. the round board's width. */}
       {lostFleet && (
@@ -60,6 +81,8 @@ export function RoundBoardSurface({
           alt="Lost Fleet scoring board extension"
           aspect="aspect-[609/214]"
           slots={EXTENSION_SLOTS}
+          hidden={takenTechs && ((group, tileId) => group === 'advanced' && takenTechs.has(tileId))}
+          cover={extMarkers}
           className="@container"
           style={{ width: `${ext.width}%`, marginLeft: `${ext.left}%`, marginTop: `-${ext.overlap}%` }}
           overlay={

@@ -9,13 +9,14 @@ import { ShipBoards } from '@/components/LostFleetShips';
 import { BoosterSlots } from '@/components/BoosterRow';
 import { MapCanvas } from '@/components/GalaxyMap';
 import { BgaLink, TimelineMap, openingPos, type TimelinePlayer } from '@/components/GameMapTimeline';
-import { RaceBoards, ResearchMarkers } from '@/components/ReplayBoards';
+import { FinalScoringMarkers, PlanetCounters, RaceBoards, ResearchMarkers, artifactTile, type PlayerTile } from '@/components/ReplayBoards';
+import { COUNTER_GAP, COUNTER_W, EXT_PLANET_SPOTS, PLANET_SPOTS } from '@/lib/round-board-markers';
 import { RACE_IMAGE_FILES } from '@/components/SearchCriteriaSummary';
 import { TilePlacementProvider, useTilePlacement } from '@/components/tile-placement';
-import { BUILDER_GROUPS, type SlotRows } from '@/lib/builder-groups';
+import { BUILDER_GROUPS, ROUND_LAYOUT, type SlotRows } from '@/lib/builder-groups';
 import { mapLayoutKey, type BuildingMap, type PlanetMap } from '@/lib/galaxy-map';
-import { getRaceName } from '@/lib/gaia-constants';
-import { mapFrames, researchFrames, type MapTimeline } from '@/lib/map-timeline';
+import { RaceId, getRaceName } from '@/lib/gaia-constants';
+import { claimedArtifacts, finishedRounds, mapFrames, researchFrames, takenAdvancedTechs, type MapTimeline } from '@/lib/map-timeline';
 
 interface Props {
   players: number;
@@ -67,6 +68,21 @@ export default function GameSetupView({
   const frames = useMemo(() => (timeline ? mapFrames(timeline) : null), [timeline]);
   const research = useMemo(() => (timeline ? researchFrames(timeline) : null), [timeline]);
   const levels = research?.[pos];
+  // The map at this point, with sectors for the sector-based final scorings.
+  const lantids = timelinePlayers.find((p) => p.raceId === RaceId.LANTIDS)?.playerId;
+  const artifacts = useMemo(() => (timeline ? claimedArtifacts(timeline, pos) : {}), [timeline, pos]);
+  const takenArtifacts = useMemo(() => new Set(Object.values(artifacts).flat()), [artifacts]);
+  // What each player has taken, for the area below their board (Lost Fleet artifacts for now).
+  const playerTiles = useMemo(() => {
+    if (!lostFleet) return undefined;
+    const out: Record<number, PlayerTile[]> = {};
+    for (const [id, list] of Object.entries(artifacts)) out[Number(id)] = list.map(artifactTile);
+    return out;
+  }, [artifacts, lostFleet]);
+  const replayMap = frames && timeline ? { ...frames[pos], sectors: timeline.sectors, lantids, artifacts } : null;
+  const takenTechs = useMemo(() => (timeline ? takenAdvancedTechs(timeline, pos) : undefined), [timeline, pos]);
+  // Lost Fleet's extension is drawn at 57.02% of the board's width.
+  const extScale = 100 / ROUND_LAYOUT.lostFleetExtension.width;
 
   function copyLink() {
     navigator.clipboard?.writeText(window.location.href).then(
@@ -137,6 +153,7 @@ export default function GameSetupView({
               lostFleet={lostFleet}
               className="w-full"
               markers={levels && <ResearchMarkers levels={levels} players={timelinePlayers} />}
+              takenTechs={takenTechs}
             />
           </Panel>
           <Panel title="Galaxy map">
@@ -152,19 +169,45 @@ export default function GameSetupView({
 
         {frames && timelinePlayers.length > 0 && (
           <Panel title="Player boards">
-            <RaceBoards players={timelinePlayers} structures={frames[pos].structures} levels={levels} />
+            <RaceBoards players={timelinePlayers} structures={frames[pos].structures} levels={levels} tiles={playerTiles} />
           </Panel>
         )}
 
         {lostFleet && (
           <Panel title="Lost Fleet ships">
-            <ShipBoards players={players} className="!gap-3" />
+            <ShipBoards players={players} className="!gap-3" takenArtifacts={timeline ? takenArtifacts : undefined} />
           </Panel>
         )}
 
         <div className="grid gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
           <Panel title="Round & final scoring">
-            <RoundBoardSurface lostFleet={lostFleet} vpRequirement={vpRequirement} className="w-full" />
+            <RoundBoardSurface
+              lostFleet={lostFleet}
+              vpRequirement={vpRequirement}
+              finishedRounds={timeline ? finishedRounds(timeline, pos) : 0}
+              takenTechs={takenTechs}
+              markers={
+                replayMap && (
+                  <>
+                    <PlanetCounters map={replayMap} players={timelinePlayers} spots={PLANET_SPOTS} w={COUNTER_W} gap={COUNTER_GAP} />
+                    <FinalScoringMarkers map={replayMap} players={timelinePlayers} finals={slots.final ?? []} />
+                  </>
+                )
+              }
+              extMarkers={
+                replayMap && (
+                  <PlanetCounters
+                    map={replayMap}
+                    players={timelinePlayers}
+                    spots={EXT_PLANET_SPOTS}
+                    w={COUNTER_W * extScale}
+                    gap={COUNTER_GAP * extScale}
+                    textClass="text-[4.2cqw] pt-[1cqw]"
+                  />
+                )
+              }
+              className="w-full"
+            />
           </Panel>
           <Panel title="Boosters">
             <div className="flex-1 flex items-center">
