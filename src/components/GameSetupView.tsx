@@ -209,6 +209,12 @@ export default function GameSetupView({
             </Panel>
           </div>
 
+          {lostFleet && (
+            <Panel title="Lost Fleet ships" bare={bare}>
+              <ShipBoards players={players} className={bare ? '!gap-0.5' : '!gap-3'} takenArtifacts={takenArtifacts} takenFederations={takenFederationTokens} usedActions={allActions} explorers={explorers} />
+            </Panel>
+          )}
+
           {frames && timelinePlayers.length > 0 && (
             <Panel title="Player boards" bare={bare}>
               <RaceBoards
@@ -225,12 +231,6 @@ export default function GameSetupView({
                 captions={!bare}
                 className={bare ? '!gap-0.5' : ''}
               />
-            </Panel>
-          )}
-
-          {lostFleet && (
-            <Panel title="Lost Fleet ships" bare={bare}>
-              <ShipBoards players={players} className={bare ? '!gap-0.5' : '!gap-3'} takenArtifacts={takenArtifacts} takenFederations={takenFederationTokens} usedActions={allActions} explorers={explorers} />
             </Panel>
           )}
 
