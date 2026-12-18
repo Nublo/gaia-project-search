@@ -71,8 +71,9 @@ async function StoredGameSetup({ tableId }: { tableId: number }) {
     return p ? [{ ...p, raceName: getRaceName(raceId) }] : [];
   });
 
+  // A replay uses the whole width (GameSetupView lays it out edge to edge).
   return (
-    <div className="min-h-screen bg-slate-950 px-3 py-4 sm:px-4">
+    <div className="min-h-screen bg-slate-950">
       <GameSetupView
         players={setup.players}
         lostFleet={setup.lostFleet}

@@ -52,7 +52,33 @@ export interface MapTimeline {
   research?: ResearchLevels;
   // Sector tile (BGA tileNum) of every hex. Absent before version 3.
   sectors?: Record<string, number>;
+  // Each player's resources after each number of steps (resources[0] = before
+  // the first step), from BGA's player snapshots. Absent before version 8.
+  resources?: Record<number, PlayerResources>[];
 }
+
+/** VP, credits, ore, knowledge, QIC, then power in the Gaia area and bowls I, II, III. */
+export type PlayerResources = [number, number, number, number, number, number, number, number, number];
+export const RESOURCE_FIELDS = 9;
+
+interface BgaPlayerSnapshot {
+  score?: unknown;
+  gold?: unknown;
+  ore?: unknown;
+  knowledge?: unknown;
+  qic?: unknown;
+  power?: unknown;
+}
+
+// A snapshot's resources, merged over what was known (BGA sends them all at once).
+function readResources(p: BgaPlayerSnapshot, known: PlayerResources | undefined): PlayerResources | null {
+  const power = Array.isArray(p.power) && p.power.length === 4 ? p.power.map(Number) : null;
+  if (p.score == null || p.gold == null || !power) return null;
+  const out = [p.score, p.gold, p.ore, p.knowledge, p.qic].map((v, i) => (v == null ? (known?.[i] ?? 0) : Number(v)));
+  return [...out, ...power] as PlayerResources;
+}
+
+const sameResources = (a: PlayerResources | undefined, b: PlayerResources) => !!a && a.every((v, i) => v === b[i]);
 
 export const isAdvancedTech = (techId: number) => techId in ADVANCED_TECH_LABELS;
 
@@ -225,6 +251,13 @@ export function buildMapTimeline(logs: { data: BgaEvent[] }[]): MapTimeline | nu
   let gleens: number | null = null;
   let lastFederationGain = '';
   const playerByName: Record<string, number> = {};
+  // Resources as last seen, and after each number of steps: what the latest
+  // snapshot said when the next step began.
+  let resources: Record<number, PlayerResources> = {};
+  const resourceFrames: (Record<number, PlayerResources> | undefined)[] = [];
+  const setResources = (pid: number, r: PlayerResources | null) => {
+    if (r && pid !== AUTOMA && !sameResources(resources[pid], r)) resources = { ...resources, [pid]: r };
+  };
   const action = (id: number, pid: number) => steps.push({ round: round + 1, playerId: pid, changes: [], action: id });
 
   for (const [index, e] of events.entries()) {
@@ -232,6 +265,23 @@ export function buildMapTimeline(logs: { data: BgaEvent[] }[]): MapTimeline | nu
     const args = e.args ?? {};
     const playerId = args.playerId != null ? Number(args.playerId) : args.player_id != null ? Number(args.player_id) : null;
     let next: State | null = null;
+    resourceFrames[steps.length] = resources;
+    if (playerId != null && args.player && typeof args.player === 'object') {
+      setResources(playerId, readResources(args.player as BgaPlayerSnapshot, resources[playerId]));
+    }
+    if (args.players && typeof args.players === 'object') {
+      for (const [pid, p] of Object.entries(args.players as Record<string, BgaPlayerSnapshot>)) {
+        if (p && typeof p === 'object') setResources(Number(pid), readResources(p, resources[Number(pid)]));
+      }
+    }
+    // VP without a snapshot after it, like the final scoring and a pass's booster VP: add it up.
+    if ((e.type === 'notifyScore' || e.type === 'notifyPass') && playerId != null && resources[playerId] && Number.isFinite(Number(args.vp))) {
+      const r = resources[playerId];
+      setResources(playerId, [r[0] + Number(args.vp), ...r.slice(1)] as PlayerResources);
+    }
+    if (e.type === 'notifyChargePower' && playerId != null && resources[playerId] && Array.isArray(args.power) && args.power.length === 4) {
+      setResources(playerId, [...resources[playerId].slice(0, 5), ...args.power.map(Number)] as PlayerResources);
+    }
 
     // Faction starting levels: args.player.research is [unused, track 1 … track 6].
     if (playerId != null && typeof args.player_name === 'string') playerByName[args.player_name] = playerId;
@@ -347,7 +397,12 @@ export function buildMapTimeline(logs: { data: BgaEvent[] }[]): MapTimeline | nu
   }
 
   const planets: PlanetMap = Object.fromEntries(Object.entries(startPlanets).filter(([, t]) => t > 0));
-  return { layoutKey, planets, steps, research, sectors: readSectors(first.args!.map as BgaMap) };
+  // A step whose event made the next one too (no event between them) shares its state.
+  resourceFrames[steps.length] = resources;
+  for (let i = steps.length - 1; i >= 0; i--) resourceFrames[i] ??= resourceFrames[i + 1];
+  const timeline: MapTimeline = { layoutKey, planets, steps, research, sectors: readSectors(first.args!.map as BgaMap) };
+  if (Object.keys(resources).length) timeline.resources = resourceFrames as Record<number, PlayerResources>[];
+  return timeline;
 }
 
 // Research levels after each number of steps (out[0] = starting levels), or
@@ -410,8 +465,9 @@ export function stepLabels(timeline: MapTimeline): string[] {
 // Version 5 added the federation token an advanced tech or level 5 turns face down.
 // Version 6 added booster steps (setup picks and passes).
 // Version 7 added action steps and Tinkeroid tile picks.
+// Version 8 added each player's resources after each step.
 
-export const MAP_TIMELINE_VERSION = 7;
+export const MAP_TIMELINE_VERSION = 8;
 
 // [q, r, new planet type or null, flat piece triples (omitted = unchanged, [] = none left)]
 type StoredChange = [number, number, number | null] | [number, number, number | null, number[]];
@@ -447,6 +503,9 @@ export interface StoredMapTimeline {
   // (tileNum < 100) its centre hex, standing for every hex within 2 of it; for
   // Lost Fleet's small tiles (ship and deep space tiles, tileNum >= 100) each hex.
   t?: number[];
+  // Resources (version 8+), per number of steps: 0 when no player's changed,
+  // else flat [player index, ...PlayerResources] for each player whose did.
+  v?: (number[] | 0)[];
 }
 
 const SMALL_TILE = 100;
@@ -531,6 +590,13 @@ export function encodeMapTimeline(t: MapTimeline): StoredMapTimeline {
   }
   const sectors = t.sectors && encodeSectors(t.sectors);
   if (sectors) stored.t = sectors;
+  if (t.resources) {
+    stored.v = t.resources.map((frame, i) => {
+      const before = i > 0 ? t.resources![i - 1] : {};
+      const changed = Object.entries(frame).filter(([pid, r]) => !sameResources(before[Number(pid)], r));
+      return changed.length ? changed.flatMap(([pid, r]) => [index(Number(pid)), ...r]) : 0;
+    });
+  }
   return stored;
 }
 
@@ -563,6 +629,18 @@ export function decodeMapTimeline(stored: StoredMapTimeline): MapTimeline {
   }));
   const timeline: MapTimeline = { layoutKey: stored.l, planets, steps };
   if (stored.t) timeline.sectors = decodeSectors(stored.t, layoutHexKeys(stored.l));
+  if (stored.v) {
+    let frame: Record<number, PlayerResources> = {};
+    timeline.resources = stored.v.map((changes) => {
+      if (changes) {
+        frame = { ...frame };
+        for (let i = 0; i < changes.length; i += RESOURCE_FIELDS + 1) {
+          frame[stored.p[changes[i]]] = changes.slice(i + 1, i + 1 + RESOURCE_FIELDS) as PlayerResources;
+        }
+      }
+      return frame;
+    });
+  }
   if (stored.r) {
     timeline.research = {};
     for (let i = 0; i * RESEARCH_TRACKS < stored.r.length; i++) {

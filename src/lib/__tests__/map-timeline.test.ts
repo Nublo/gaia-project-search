@@ -250,6 +250,35 @@ describe('boosters', () => {
   });
 });
 
+describe('resources', () => {
+  const ev = (type: string, args: Record<string, unknown>) => ({ data: [{ type, args }] });
+  const snap = (score: number, gold: number) => ({ score, gold, ore: 4, knowledge: 3, qic: 1, power: [0, 2, 4, 0] });
+  const timeline = buildMapTimeline([
+    ev('notifyChooseRace', { playerId: A, player: snap(10, 15) }),
+    ...logs.slice(0, 4),
+    ev('notifyAction', { playerId: A, actionId: 3 }),
+    ev('notifyUpdate', { playerId: A, player: snap(10, 22) }),
+    ev('notifyChargePower', { playerId: A, power: [0, 1, 5, 0] }),
+    ev('notifyPass', { playerId: A, vp: 3, boosterId: 0 }),
+    ev('notifyScore', { playerId: A, vp: 18 }),
+  ])!;
+
+  it('keeps each player\'s resources after each step, adding VP that comes without a snapshot', () => {
+    const frames = timeline.resources!;
+    expect(frames).toHaveLength(timeline.steps.length + 1);
+    expect(frames[0][A]).toEqual([10, 15, 4, 3, 1, 0, 2, 4, 0]);
+    const action = timeline.steps.findIndex((st) => st.action === 3) + 1;
+    expect(frames[action][A]).toEqual([10, 22, 4, 3, 1, 0, 1, 5, 0]);
+    expect(frames[frames.length - 1][A]).toEqual([31, 22, 4, 3, 1, 0, 1, 5, 0]);
+  });
+
+  it('stores only the changes, and round-trips', () => {
+    const stored = JSON.parse(JSON.stringify(encodeMapTimeline(timeline)));
+    expect(stored.v.filter((f: unknown) => f !== 0).length).toBeLessThan(stored.v.length);
+    expect(decodeMapTimeline(stored).resources).toEqual(timeline.resources);
+  });
+});
+
 describe('actions', () => {
   const ev = (type: string, args: Record<string, unknown>, log = '') => ({ data: [{ type, args, log }] });
   const timeline = buildMapTimeline([

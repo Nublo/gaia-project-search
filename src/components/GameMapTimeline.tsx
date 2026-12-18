@@ -16,7 +16,7 @@ export interface TimelinePlayer {
 }
 
 // Faction color swatches, one per structures sprite row.
-const ROW_COLORS = ['#5b74d6', '#d4c21a', '#9a7454', '#d23a5c', '#ec7d12', '#8a8a8a', '#cfd6dc', '#d07ab8', '#3fd3e6'];
+export const ROW_COLORS = ['#5b74d6', '#d4c21a', '#9a7454', '#d23a5c', '#ec7d12', '#8a8a8a', '#cfd6dc', '#d07ab8', '#3fd3e6'];
 
 export function BgaLink({ tableId }: { tableId: number }) {
   return (

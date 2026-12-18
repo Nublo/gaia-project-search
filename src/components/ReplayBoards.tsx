@@ -304,6 +304,7 @@ export function RaceBoard({
   actions,
   tinker,
   lostFleet = false,
+  caption = true,
 }: {
   player: TimelinePlayer;
   structures: StructureMap;
@@ -313,15 +314,18 @@ export function RaceBoard({
   actions?: Set<number>; // actions taken this round
   tinker?: number; // Tinkeroids: the round's tile
   lostFleet?: boolean; // shows the exploration board
+  caption?: boolean; // the player and faction above the board
 }) {
   const image = RACE_BOARD_IMAGES[player.raceName];
   const tokens = boardTokens(boardSupply(structures, player.playerId), player.raceName);
   const gaiaformers = gaiaLevel != null ? boardGaiaformers(structures, player.playerId, gaiaLevel) : 0;
   return (
-    <figure className="space-y-1">
-      <figcaption className="text-xs text-slate-300">
-        <span className="font-semibold text-slate-100">{player.playerName}</span> · {player.raceName}
-      </figcaption>
+    <figure className="space-y-1" aria-label={caption ? undefined : `${player.playerName} · ${player.raceName}`}>
+      {caption && (
+        <figcaption className="text-xs text-slate-300">
+          <span className="font-semibold text-slate-100">{player.playerName}</span> · {player.raceName}
+        </figcaption>
+      )}
       <div className="flex items-start justify-between">
         <div className={`relative ${lostFleet ? '' : 'w-full'} ${RACE_BOARD_ASPECT} rounded overflow-hidden bg-slate-800`} style={lostFleet ? { width: `${WITH_EXPLORATION.board}%` } : undefined}>
           {image && <Image src={`/race_board/${image}`} alt={`${player.raceName} board`} fill sizes="(min-width: 1024px) 50vw, 100vw" className="object-cover" />}
@@ -353,6 +357,7 @@ export function RaceBoards({
   actions,
   tinkers,
   lostFleet = false,
+  captions = true,
   className = '',
 }: {
   players: TimelinePlayer[];
@@ -363,6 +368,7 @@ export function RaceBoards({
   actions?: Record<number, Set<number>>; // by player: actions taken this round
   tinkers?: Record<number, number>; // by player: Tinkeroid tile
   lostFleet?: boolean;
+  captions?: boolean;
   className?: string;
 }) {
   return (
@@ -378,6 +384,7 @@ export function RaceBoards({
           actions={actions?.[p.playerId]}
           tinker={tinkers?.[p.playerId]}
           lostFleet={lostFleet}
+          caption={captions}
         />
       ))}
     </div>

@@ -9,6 +9,7 @@ import { ShipBoards } from '@/components/LostFleetShips';
 import { BoosterSlots } from '@/components/BoosterRow';
 import { MapCanvas } from '@/components/GalaxyMap';
 import { BgaLink, TimelineMap, openingPos, type TimelinePlayer } from '@/components/GameMapTimeline';
+import { PlayerPanels } from '@/components/PlayerPanels';
 import { FinalScoringMarkers, PlanetCounters, RaceBoards, ResearchMarkers, playerTiles } from '@/components/ReplayBoards';
 import { COUNTER_GAP, COUNTER_W, EXT_PLANET_SPOTS, PLANET_SPOTS } from '@/lib/round-board-markers';
 import { RACE_IMAGE_FILES } from '@/components/SearchCriteriaSummary';
@@ -35,7 +36,15 @@ interface Props {
   tableId?: number;
 }
 
-function Panel({ title, className = '', children }: { title: string; className?: string; children: ReactNode }) {
+// A replay drops panel titles and padding, to leave the boards as much room as possible.
+function Panel({ title, bare = false, className = '', children }: { title: string; bare?: boolean; className?: string; children: ReactNode }) {
+  if (bare) {
+    return (
+      <section aria-label={title} className={`bg-slate-900 flex flex-col ${className}`}>
+        {children}
+      </section>
+    );
+  }
   return (
     <section className={`rounded-lg bg-slate-900 p-3 flex flex-col ${className}`}>
       <h2 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">{title}</h2>
@@ -85,6 +94,8 @@ export default function GameSetupView({
   const heldBoosterIds = useMemo(() => boosters && new Set(Object.values(boosters).map((b) => b.booster)), [boosters]);
   const replayMap = frames && timeline ? { ...frames[pos], sectors: timeline.sectors, lantids, artifacts } : null;
   const takenTechs = useMemo(() => (timeline ? takenAdvancedTechs(timeline, pos) : undefined), [timeline, pos]);
+  // A replay is laid out edge to edge, with a column on the right for its log.
+  const bare = timeline != null;
   // Lost Fleet's extension is drawn at 57.02% of the board's width.
   const extScale = 100 / ROUND_LAYOUT.lostFleetExtension.width;
 
@@ -100,128 +111,149 @@ export default function GameSetupView({
 
   return (
     <TilePlacementProvider placement={placement} readOnly>
-      <div className="mx-auto max-w-[1600px] space-y-3">
-        <header className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl font-bold text-white mr-2">Game setup</h1>
-            <span className="rounded-full bg-slate-800 px-3 py-1 text-xs font-semibold text-slate-200">{players} players</span>
-            {lostFleet && (
-              <span className="rounded-full bg-purple-900/70 px-3 py-1 text-xs font-semibold text-purple-100">Lost Fleet</span>
-            )}
-            {races.length > 0 && (
-              // Factions in seat order, compact enough to share the title row.
-              <ol className="flex flex-wrap items-center gap-2 sm:ml-2" aria-label="Factions in seat order">
-                {races.map((id, seat) => {
-                  const name = getRaceName(id);
-                  const playerName = timelinePlayers[seat]?.playerName;
-                  return (
-                    <li key={id} className="flex items-center gap-2 rounded-lg bg-slate-800 py-1 pl-1.5 pr-3" title={`Plays ${seat + 1}.`}>
-                      <span className="shrink-0 w-5 h-5 rounded-full bg-blue-600 text-[11px] font-bold text-white flex items-center justify-center">
-                        {seat + 1}
-                      </span>
-                      <div className="relative w-10 shrink-0 aspect-[752/632]">
-                        <Image src={`/races/${RACE_IMAGE_FILES[name]}`} alt="" fill sizes="40px" className="object-contain" />
-                      </div>
-                      <span className="text-xs leading-tight">
-                        <span className="block font-semibold text-slate-100">{name}</span>
-                        {playerName && <span className="block text-slate-400">{playerName}</span>}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ol>
-            )}
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={copyLink}
-              className="text-sm font-semibold px-4 py-2 rounded border border-slate-600 text-slate-200 hover:bg-slate-800 transition-colors"
-            >
-              {copied ? 'Link copied!' : 'Copy link'}
-            </button>
-            {tableId != null && <BgaLink tableId={tableId} />}
-            <Link
-              href={`/builder?${query}`}
-              className="text-sm font-semibold px-4 py-2 rounded bg-blue-600 text-white hover:bg-blue-700 transition-colors"
-            >
-              Edit in builder
-            </Link>
-          </div>
-        </header>
-
-        {/* Both boards are close to square, so equal columns give equal heights. */}
-        <div className="grid gap-3 lg:grid-cols-2">
-          <Panel title="Technologies">
-            <TechBoardSurface
-              lostFleet={lostFleet}
-              className="w-full"
-              markers={levels && <ResearchMarkers levels={levels} players={timelinePlayers} />}
-              takenTechs={takenTechs}
-              // Whoever tops Terraforming takes the token there.
-              federationTaken={timelinePlayers.some((p) => levels?.[p.playerId]?.[0] === 5)}
-              usedActions={allActions}
-            />
-          </Panel>
-          <Panel title="Galaxy map">
-            {timeline ? (
-              <TimelineMap timeline={timeline} players={timelinePlayers} pos={pos} onPosChange={setPos} className="w-full" />
-            ) : (
-              <div className="flex-1 flex items-center">
-                <MapCanvas layoutKey={mapLayoutKey(players, lostFleet, largeMap)} planets={planets} buildings={buildings} className="w-full" />
-              </div>
-            )}
-          </Panel>
-        </div>
-
-        {frames && timelinePlayers.length > 0 && (
-          <Panel title="Player boards">
-            <RaceBoards players={timelinePlayers} structures={frames[pos].structures} levels={levels} tiles={tiles} boosters={boosters} actions={actions} tinkers={tinkers} lostFleet={lostFleet} />
-          </Panel>
-        )}
-
-        {lostFleet && (
-          <Panel title="Lost Fleet ships">
-            <ShipBoards players={players} className="!gap-3" takenArtifacts={takenArtifacts} takenFederations={takenFederationTokens} usedActions={allActions} />
-          </Panel>
-        )}
-
-        <div className="grid gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-          <Panel title="Round & final scoring">
-            <RoundBoardSurface
-              lostFleet={lostFleet}
-              vpRequirement={vpRequirement}
-              finishedRounds={timeline ? finishedRounds(timeline, pos) : 0}
-              takenTechs={takenTechs}
-              markers={
-                replayMap && (
-                  <>
-                    <PlanetCounters map={replayMap} players={timelinePlayers} spots={PLANET_SPOTS} w={COUNTER_W} gap={COUNTER_GAP} />
-                    <FinalScoringMarkers map={replayMap} players={timelinePlayers} finals={slots.final ?? []} />
-                  </>
-                )
-              }
-              extMarkers={
-                replayMap && (
-                  <PlanetCounters
-                    map={replayMap}
-                    players={timelinePlayers}
-                    spots={EXT_PLANET_SPOTS}
-                    w={COUNTER_W * extScale}
-                    gap={COUNTER_GAP * extScale}
-                    textClass="text-[4.2cqw] pt-[1cqw]"
-                  />
-                )
-              }
-              className="w-full"
-            />
-          </Panel>
-          <Panel title="Boosters">
-            <div className="flex-1 flex items-center">
-              <BoosterSlots players={players} fill held={heldBoosterIds} />
+      <div className={bare ? 'lg:grid lg:grid-cols-[minmax(0,1fr)_13rem]' : ''}>
+        <div className={bare ? 'space-y-0.5' : 'mx-auto max-w-[1600px] space-y-3'}>
+          <header className={`flex flex-wrap items-center justify-between gap-3 ${bare ? 'px-2 py-2' : ''}`}>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-2xl font-bold text-white mr-2">Game setup</h1>
+              <span className="rounded-full bg-slate-800 px-3 py-1 text-xs font-semibold text-slate-200">{players} players</span>
+              {lostFleet && (
+                <span className="rounded-full bg-purple-900/70 px-3 py-1 text-xs font-semibold text-purple-100">Lost Fleet</span>
+              )}
+              {races.length > 0 && (
+                // Factions in seat order, compact enough to share the title row.
+                <ol className="flex flex-wrap items-center gap-2 sm:ml-2" aria-label="Factions in seat order">
+                  {races.map((id, seat) => {
+                    const name = getRaceName(id);
+                    const playerName = timelinePlayers[seat]?.playerName;
+                    return (
+                      <li key={id} className="flex items-center gap-2 rounded-lg bg-slate-800 py-1 pl-1.5 pr-3" title={`Plays ${seat + 1}.`}>
+                        <span className="shrink-0 w-5 h-5 rounded-full bg-blue-600 text-[11px] font-bold text-white flex items-center justify-center">
+                          {seat + 1}
+                        </span>
+                        <div className="relative w-10 shrink-0 aspect-[752/632]">
+                          <Image src={`/races/${RACE_IMAGE_FILES[name]}`} alt="" fill sizes="40px" className="object-contain" />
+                        </div>
+                        <span className="text-xs leading-tight">
+                          <span className="block font-semibold text-slate-100">{name}</span>
+                          {playerName && <span className="block text-slate-400">{playerName}</span>}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ol>
+              )}
             </div>
-          </Panel>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={copyLink}
+                className="text-sm font-semibold px-4 py-2 rounded border border-slate-600 text-slate-200 hover:bg-slate-800 transition-colors"
+              >
+                {copied ? 'Link copied!' : 'Copy link'}
+              </button>
+              {tableId != null && <BgaLink tableId={tableId} />}
+              <Link
+                href={`/builder?${query}`}
+                className="text-sm font-semibold px-4 py-2 rounded bg-blue-600 text-white hover:bg-blue-700 transition-colors"
+              >
+                Edit in builder
+              </Link>
+            </div>
+          </header>
+
+          {/* Both boards are close to square, so equal columns give equal heights;
+              a replay keeps the research board at 70% of that, for a bigger map. */}
+          <div className={`grid ${bare ? 'gap-0.5 lg:grid-cols-[7fr_10fr]' : 'gap-3 lg:grid-cols-2'}`}>
+            <Panel title="Technologies" bare={bare}>
+              <TechBoardSurface
+                lostFleet={lostFleet}
+                className="w-full"
+                markers={levels && <ResearchMarkers levels={levels} players={timelinePlayers} />}
+                takenTechs={takenTechs}
+                // Whoever tops Terraforming takes the token there.
+                federationTaken={timelinePlayers.some((p) => levels?.[p.playerId]?.[0] === 5)}
+                usedActions={allActions}
+              />
+            </Panel>
+            <Panel title="Galaxy map" bare={bare}>
+              {timeline ? (
+                <TimelineMap timeline={timeline} players={timelinePlayers} pos={pos} onPosChange={setPos} className="w-full" />
+              ) : (
+                <div className="flex-1 flex items-center">
+                  <MapCanvas layoutKey={mapLayoutKey(players, lostFleet, largeMap)} planets={planets} buildings={buildings} className="w-full" />
+                </div>
+              )}
+            </Panel>
+          </div>
+
+          {frames && timelinePlayers.length > 0 && (
+            <Panel title="Player boards" bare={bare}>
+              <RaceBoards
+                players={timelinePlayers}
+                structures={frames[pos].structures}
+                levels={levels}
+                tiles={tiles}
+                boosters={boosters}
+                actions={actions}
+                tinkers={tinkers}
+                lostFleet={lostFleet}
+                // Players and factions are named in the title row.
+                captions={!bare}
+                className={bare ? '!gap-0.5' : ''}
+              />
+            </Panel>
+          )}
+
+          {lostFleet && (
+            <Panel title="Lost Fleet ships" bare={bare}>
+              <ShipBoards players={players} className={bare ? '!gap-0.5' : '!gap-3'} takenArtifacts={takenArtifacts} takenFederations={takenFederationTokens} usedActions={allActions} />
+            </Panel>
+          )}
+
+          <div className={`grid lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] ${bare ? 'gap-0.5' : 'gap-3'}`}>
+            <Panel title="Round & final scoring" bare={bare}>
+              <RoundBoardSurface
+                lostFleet={lostFleet}
+                vpRequirement={vpRequirement}
+                finishedRounds={timeline ? finishedRounds(timeline, pos) : 0}
+                takenTechs={takenTechs}
+                markers={
+                  replayMap && (
+                    <>
+                      <PlanetCounters map={replayMap} players={timelinePlayers} spots={PLANET_SPOTS} w={COUNTER_W} gap={COUNTER_GAP} />
+                      <FinalScoringMarkers map={replayMap} players={timelinePlayers} finals={slots.final ?? []} />
+                    </>
+                  )
+                }
+                extMarkers={
+                  replayMap && (
+                    <PlanetCounters
+                      map={replayMap}
+                      players={timelinePlayers}
+                      spots={EXT_PLANET_SPOTS}
+                      w={COUNTER_W * extScale}
+                      gap={COUNTER_GAP * extScale}
+                      textClass="text-[4.2cqw] pt-[1cqw]"
+                    />
+                  )
+                }
+                className="w-full"
+              />
+            </Panel>
+            <Panel title="Boosters" bare={bare}>
+              <div className="flex-1 flex items-center">
+                <BoosterSlots players={players} fill held={heldBoosterIds} />
+              </div>
+            </Panel>
+          </div>
         </div>
+        {bare && (
+          // Players and, below them, room for the game log: beside everything else and always in view.
+          <aside aria-label="Players and game log" className="hidden lg:block sticky top-0 h-screen overflow-y-auto border-l-2 border-slate-950 bg-slate-900">
+            <PlayerPanels players={timelinePlayers} resources={timeline.resources?.[pos]} activePlayer={pos > 0 ? timeline.steps[pos - 1].playerId : null} />
+          </aside>
+        )}
       </div>
     </TilePlacementProvider>
   );
