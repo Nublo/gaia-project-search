@@ -183,7 +183,12 @@ function PlayerArea({ tiles }: { tiles: PlayerTile[] }) {
   );
 }
 
-// A player's booster, beside their board: face down from passing until the next round starts.
+// Where a player's booster lies on their board: over the power conversions
+// panel (x 1422-1630, y 325-914 of the 1638x934 art), as tall as it.
+const BOOSTER_PLACE = { x: (1526 / 1638) * 100, y: (619.5 / 934) * 100 };
+const BOOSTER_W = ((589 * 116) / 353 / 1638) * 100; // booster art is 116x353
+
+// A player's booster, on their board: face down from passing until the next round starts.
 function Booster({ held }: { held: HeldBooster }) {
   const name = BOOSTER_NAMES[held.booster] ?? `Booster ${held.booster}`;
   const title = held.flipped ? `Booster for next round: ${name}` : `Booster: ${name}`;
@@ -193,14 +198,16 @@ function Booster({ held }: { held: HeldBooster }) {
       src={`/boosters/${held.flipped ? boosterFlippedImage(held.booster) : BOOSTER_IMAGES[held.booster]}`}
       alt={title}
       title={title}
-      className="h-full w-auto drop-shadow"
+      className="absolute h-auto drop-shadow-lg"
+      style={placeStyle(BOOSTER_PLACE, BOOSTER_W)}
       draggable={false}
     />
   );
 }
 
 // One player's board: buildings still in supply (and gaiaformers, when the
-// research levels are known) on their slots, their booster beside it and the
+// research levels are known) on their slots, their booster over its power
+// conversions and the
 // tiles they've taken below it, when given.
 export function RaceBoard({
   player,
@@ -223,8 +230,7 @@ export function RaceBoard({
       <figcaption className="text-xs text-slate-300">
         <span className="font-semibold text-slate-100">{player.playerName}</span> · {player.raceName}
       </figcaption>
-      <div className="flex gap-1.5">
-      <div className={`relative flex-1 min-w-0 ${RACE_BOARD_ASPECT} rounded overflow-hidden bg-slate-800`}>
+      <div className={`relative w-full ${RACE_BOARD_ASPECT} rounded overflow-hidden bg-slate-800`}>
         {image && <Image src={`/race_board/${image}`} alt={`${player.raceName} board`} fill sizes="(min-width: 1024px) 50vw, 100vw" className="object-cover" />}
         {tokens.map((t) => (
           <Token key={t.key} src={playerTokenSrc(player.raceId, t.kind)} place={t.place} title={t.kind} />
@@ -232,13 +238,7 @@ export function RaceBoard({
         {GAIAFORMER_SLOTS.slice(0, gaiaformers).map((place, i) => (
           <Token key={`gf-${i}`} src={playerTokenSrc(player.raceId, 'Gaiaformer')} place={place} title="Gaiaformer" />
         ))}
-      </div>
-      {/* Booster art is 116x353: as tall as the board. */}
-      {booster && (
-        <div className="shrink-0 aspect-[116/353] self-stretch">
-          <Booster held={booster} />
-        </div>
-      )}
+        {booster && <Booster held={booster} />}
       </div>
       {tiles && <PlayerArea tiles={tiles} />}
     </figure>
