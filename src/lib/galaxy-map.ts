@@ -222,11 +222,11 @@ export function parseBuildings(raw: string | string[] | undefined): BuildingMap 
 
 // Every piece a real game puts on the map (see map-timeline.ts), in the
 // owner's faction color. y = offset inside the faction's sprite row. Ivits'
-// space station (3) has no sprite of its own; it borrows the satellite cube.
-export const STRUCTURE_SPRITES: Record<number, { x: number; y: number; width: number; height: number; scale: number }> = {
+// space station (3) has an image of its own (`src`) instead of a sprite.
+export const STRUCTURE_SPRITES: Record<number, { x: number; y: number; width: number; height: number; scale: number; src?: string }> = {
   1: { x: 750, y: 0, width: 62, height: 71, scale: 0.6 },
   2: { x: 675, y: 100, width: 109, height: 97, scale: 0.6 },
-  3: { x: 750, y: 0, width: 62, height: 71, scale: 0.9 },
+  3: { x: 0, y: 0, width: 81, height: 80, scale: 0.945, src: '/icons/space_station.png' },
   4: { x: 675, y: 0, width: 69, height: 77, scale: 0.84 },
   5: { x: 425, y: 0, width: 102, height: 120, scale: 0.75 },
   6: { x: 550, y: 0, width: 108, height: 117, scale: 0.75 },

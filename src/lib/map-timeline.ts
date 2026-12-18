@@ -86,7 +86,7 @@ export const isAdvancedTech = (techId: number) => techId in ADVANCED_TECH_LABELS
 
 export const RESEARCH_TRACKS = 6;
 
-const STRUCTURE_NAMES: Record<number, string> = { 1: 'Satellite', 2: 'Gaiaformer', 50: 'Shuttle' };
+const STRUCTURE_NAMES: Record<number, string> = { 1: 'Satellite', 2: 'Gaiaformer', 3: 'Space Station', 50: 'Shuttle' };
 export const structureName = (id: number) => STRUCTURE_NAMES[id] ?? getBuildingName(id);
 
 interface BgaHex {

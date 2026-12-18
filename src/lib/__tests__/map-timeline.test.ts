@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { layoutHexKeys } from '@/lib/galaxy-map';
-import { buildMapTimeline, claimedArtifacts, decodeMapTimeline, encodeMapTimeline, finishedRounds, mapFrames, researchFrames, stepLabels, takenAdvancedTechs, takenFederations, takenTechs, heldBoosters, tinkerTiles, usedActions, shipExplorers } from '@/lib/map-timeline';
+import { buildMapTimeline, claimedArtifacts, decodeMapTimeline, encodeMapTimeline, finishedRounds, mapFrames, researchFrames, stepLabels, takenAdvancedTechs, takenFederations, takenTechs, heldBoosters, tinkerTiles, usedActions, shipExplorers, structureName } from '@/lib/map-timeline';
 
 // A BGA map snapshot over the base 2 player layout: every hex empty space
 // except `planets`, with `buildings` on their hexes.
@@ -303,6 +303,12 @@ describe('explorations', () => {
     expect(shipExplorers(timeline, end - 1)).toEqual({ 16: [B, A] });
     expect(shipExplorers(timeline, end)).toEqual({ 16: [B, A], 18: [B] });
     expect(decodeMapTimeline(JSON.parse(JSON.stringify(encodeMapTimeline(timeline))))).toEqual(timeline);
+  });
+});
+
+describe('structureName', () => {
+  it("names Ivits' space station", () => {
+    expect(structureName(3)).toBe('Space Station');
   });
 });
 

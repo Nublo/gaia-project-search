@@ -76,11 +76,15 @@ function structureStyle(buildingId: number, row: number, index: number, count: n
   const w = piece.width * scale;
   const h = piece.height * scale;
   const dx = (index - (count - 1) / 2) * 50;
-  return {
+  const box = {
     width: `${(w / HEX_W) * 100}%`,
     height: `${(h / HEX_H) * 100}%`,
     left: `${((HEX_W - w) / 2 / HEX_W + dx / HEX_W) * 100}%`,
     top: `${((HEX_H - h) / 2 / HEX_H) * 100}%`,
+  };
+  if (piece.src) return { ...box, backgroundImage: `url(${piece.src})`, backgroundSize: '100% 100%' };
+  return {
+    ...box,
     backgroundImage: `url(${src})`,
     backgroundSize: `${(width / piece.width) * 100}% ${(height / piece.height) * 100}%`,
     backgroundPosition: `${(piece.x / (width - piece.width)) * 100}% ${((row * rowHeight + piece.y) / (height - piece.height)) * 100}%`,
