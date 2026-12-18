@@ -3,6 +3,8 @@
 import { BoardSurface, TileList, type SurfaceSlot } from '@/components/tile-placement';
 import { ARTIFACT_GROUP, SHIP_FEDERATION_GROUP, SHIP_TECH_BASE_TYPE, SHIP_TECH_GROUP, shipsInPlay, slotExists } from '@/lib/builder-groups';
 import type { ShipLayout } from '@/types/tech-board-layout';
+import { SHIP_ACTION_SPOTS, actionLabel } from '@/lib/actions';
+import { ActionCover } from '@/components/ReplayBoards';
 
 // Twilight first, then Eclipse, T.F. Mars, Rebellion — the order BGA shows them.
 const SHIP_ORDER = [18, 15, 16, 17];
@@ -29,11 +31,13 @@ export function ShipBoards({
   className = '',
   takenArtifacts,
   takenFederations,
+  usedActions,
 }: {
   players: number;
   className?: string;
   takenArtifacts?: Set<number>; // replay: artifacts claimed so far, removed from Twilight
   takenFederations?: Set<number>; // replay: federation tokens taken so far (a ship has one copy of its own)
+  usedActions?: Set<number>; // replay: ship actions taken this round
 }) {
   const inPlay = shipsInPlay(players);
   const ships = SHIP_ORDER.flatMap((type) => inPlay.filter((s) => s.type === type));
@@ -53,10 +57,15 @@ export function ShipBoards({
             (group === SHIP_FEDERATION_GROUP.key && !!takenFederations?.has(tileId))
           }
           overlay={
-            // The ship art has an empty name banner in its top-left corner.
-            <span className="absolute left-[1.5%] top-[2%] pointer-events-none font-bold uppercase tracking-wide text-white text-[2.2cqw]">
-              {ship.name}
-            </span>
+            <>
+              {Object.entries(SHIP_ACTION_SPOTS[ship.type] ?? {}).map(([id, spot]) =>
+                usedActions?.has(Number(id)) ? <ActionCover key={id} spot={spot} title={actionLabel(Number(id))} /> : null
+              )}
+              {/* The ship art has an empty name banner in its top-left corner. */}
+              <span className="absolute left-[1.5%] top-[2%] pointer-events-none font-bold uppercase tracking-wide text-white text-[2.2cqw]">
+                {ship.name}
+              </span>
+            </>
           }
         />
       ))}

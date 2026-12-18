@@ -4,6 +4,8 @@ import type { ReactNode } from 'react';
 import Image from 'next/image';
 import { BoardSurface, TileList, type SurfaceSlot } from '@/components/tile-placement';
 import { TECH_LAYOUT, TERRA_FEDERATION_GROUP } from '@/lib/builder-groups';
+import { BOARD_ACTION_SPOTS, actionLabel } from '@/lib/actions';
+import { ActionCover } from '@/components/ReplayBoards';
 
 const SLOTS: SurfaceSlot[] = [
   ...TECH_LAYOUT.standard.map((rect, index) => ({ group: 'standard', index, rect, idleBorder: 'border-white/60' })),
@@ -19,12 +21,14 @@ export function TechBoardSurface({
   markers,
   takenTechs,
   federationTaken = false,
+  usedActions,
 }: {
   lostFleet: boolean;
   className?: string;
   markers?: ReactNode;
   takenTechs?: Set<number>; // advanced techs taken so far in a replay: removed from the board
   federationTaken?: boolean; // replay: the token on top of Terraforming is gone
+  usedActions?: Set<number>; // replay: power and QIC actions taken this round
 }) {
   const colonize = TECH_LAYOUT.lostFleetColonizeTile;
   return (
@@ -47,6 +51,9 @@ export function TechBoardSurface({
             >
               <Image src="/techboard/colonizeTile.webp" alt="Lost Fleet colonize tile" fill className="object-fill" />
             </div>
+          )}
+          {Object.entries(BOARD_ACTION_SPOTS).map(([id, spot]) =>
+            usedActions?.has(Number(id)) ? <ActionCover key={id} spot={spot} title={actionLabel(Number(id))} /> : null
           )}
           {markers}
         </>

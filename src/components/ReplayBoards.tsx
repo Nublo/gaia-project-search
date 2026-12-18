@@ -4,6 +4,24 @@ import Image from 'next/image';
 import type { TimelinePlayer } from '@/components/GameMapTimeline';
 import { TECH_LAYOUT } from '@/lib/builder-groups';
 import {
+  ACADEMY_SPOT,
+  BESCODS_ACADEMY_SPOT,
+  BESCODS_ACTION_SPOT,
+  BESCODS_RESEARCH,
+  BOOSTER_ACTIONS,
+  BOOSTER_ACTION_SPOT,
+  EXPLORATION_ACTION_SPOTS,
+  PI_SPOT,
+  TINKEROID_TILE_SPOT,
+  TINKEROID_TILE_COVER_SPOT,
+  TECH_ACTIONS,
+  TECH_ACTION_SPOTS,
+  TINKEROID_ACTION,
+  TINKEROID_TILE_NAMES,
+  actionLabel,
+  type ActionSpot,
+} from '@/lib/actions';
+import {
   ARTIFACT_IMAGES,
   ARTIFACT_NAMES,
   BOOSTER_IMAGES,
@@ -29,6 +47,7 @@ import {
   isAdvancedTech,
   takenFederations,
   takenTechs,
+  usedActions,
   type HeldBooster,
   type MapTimeline,
   type ResearchLevels,
@@ -114,6 +133,28 @@ export interface PlayerTile {
   title: string;
   w: number; // % of the area's width
   cover?: { src: string; title: string }; // the advanced tech on top of a standard one
+  used?: { spot: ActionSpot; title: string }; // its action, taken this round
+}
+
+/** The action_complete cover over a used action, at a spot in % of its surface. */
+export function ActionCover({ spot, title }: { spot: ActionSpot; title: string }) {
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src="/icons/action_complete.png"
+      alt={title}
+      title={`Used this round: ${title}`}
+      className="absolute pointer-events-auto drop-shadow"
+      style={placeStyle(spot, spot.w)}
+      draggable={false}
+    />
+  );
+}
+
+// The tile's action, when it has one and the player took it this round.
+function techActionUsed(tech: number, used: Set<number> | undefined) {
+  const action = Object.entries(TECH_ACTIONS).find(([, t]) => t === tech)?.[0];
+  return action != null && used?.has(Number(action)) ? { spot: TECH_ACTION_SPOTS[tech], title: actionLabel(Number(action)) } : undefined;
 }
 
 const TECH_W = 11;
@@ -129,6 +170,7 @@ export function playerTiles(timeline: MapTimeline, pos: number, players: Timelin
   const techs = takenTechs(timeline, pos);
   const federations = takenFederations(timeline, pos);
   const artifacts = claimedArtifacts(timeline, pos);
+  const used = usedActions(timeline, pos);
   return Object.fromEntries(
     players.map(({ playerId }) => [
       playerId,
@@ -138,6 +180,8 @@ export function playerTiles(timeline: MapTimeline, pos: number, players: Timelin
           ...techImage(tech, lostFleet),
           w: TECH_W,
           ...(coveredBy != null ? { cover: techImage(coveredBy, lostFleet) } : {}),
+          // A covered tech's action is gone: only the tile on top can be used.
+          used: techActionUsed(coveredBy ?? tech, used[playerId]),
         })),
         // A player can have several copies of a token.
         ...(federations[playerId] ?? []).map(({ token, flipped }, i) => ({
@@ -177,6 +221,7 @@ function PlayerArea({ tiles }: { tiles: PlayerTile[] }) {
               draggable={false}
             />
           )}
+          {t.used && <ActionCover spot={t.used.spot} title={t.used.title} />}
         </div>
       ))}
     </div>
@@ -188,20 +233,61 @@ function PlayerArea({ tiles }: { tiles: PlayerTile[] }) {
 const BOOSTER_PLACE = { x: (1526 / 1638) * 100, y: (619.5 / 934) * 100 };
 const BOOSTER_W = ((589 * 116) / 353 / 1638) * 100; // booster art is 116x353
 
-// A player's booster, on their board: face down from passing until the next round starts.
-function Booster({ held }: { held: HeldBooster }) {
+// A player's booster, on their board: face down from passing until the next
+// round starts; its action covered once taken this round.
+function Booster({ held, usedAction }: { held: HeldBooster; usedAction?: number }) {
   const name = BOOSTER_NAMES[held.booster] ?? `Booster ${held.booster}`;
   const title = held.flipped ? `Booster for next round: ${name}` : `Booster: ${name}`;
   return (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img
-      src={`/boosters/${held.flipped ? boosterFlippedImage(held.booster) : BOOSTER_IMAGES[held.booster]}`}
-      alt={title}
-      title={title}
-      className="absolute h-auto drop-shadow-lg"
-      style={placeStyle(BOOSTER_PLACE, BOOSTER_W)}
-      draggable={false}
-    />
+    <div className="absolute" style={placeStyle(BOOSTER_PLACE, BOOSTER_W)}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={`/boosters/${held.flipped ? boosterFlippedImage(held.booster) : BOOSTER_IMAGES[held.booster]}`}
+        alt={title}
+        title={title}
+        className="w-full h-auto drop-shadow-lg"
+        draggable={false}
+      />
+      {usedAction != null && !held.flipped && <ActionCover spot={BOOSTER_ACTION_SPOT} title={actionLabel(usedAction)} />}
+    </div>
+  );
+}
+
+// Lost Fleet exploration board (beside the player board, as tall as it): its
+// faction action covered once taken this round.
+const EXPLORATION_PER_BOARD = (934 / 1638) / (424 / 146); // width ratio for equal heights
+const WITH_EXPLORATION = { board: 99.4 / (1 + EXPLORATION_PER_BOARD), exploration: (99.4 * EXPLORATION_PER_BOARD) / (1 + EXPLORATION_PER_BOARD) };
+const explorationImage = (raceName: string) => `/exploration-boards/${raceName.replace(/[^A-Za-z]/g, '')}.webp`;
+
+function ExplorationBoard({ raceName, used }: { raceName: string; used?: Set<number> }) {
+  return (
+    <div className="relative aspect-[146/424] rounded overflow-hidden" style={{ width: `${WITH_EXPLORATION.exploration}%` }}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={explorationImage(raceName)} alt={`${raceName} exploration board`} className="h-full w-full" draggable={false} />
+      {Object.entries(EXPLORATION_ACTION_SPOTS).map(([id, spot]) =>
+        used?.has(Number(id)) ? <ActionCover key={id} spot={spot} title={actionLabel(Number(id))} /> : null
+      )}
+    </div>
+  );
+}
+
+// Player board actions: the Planetary Institute's (Ivits, Firacs, Ambas), the
+// right Academy's, and the Bescods' own.
+const BOARD_ACTIONS: { ids: number[]; spot: (raceName: string) => ActionSpot }[] = [
+  { ids: [101, 102, 103], spot: () => PI_SPOT },
+  { ids: [8, 9], spot: (raceName) => (raceName === 'Bescods' ? BESCODS_ACADEMY_SPOT : ACADEMY_SPOT) },
+  { ids: [BESCODS_RESEARCH], spot: () => BESCODS_ACTION_SPOT },
+];
+
+// The Tinkeroids' tile for the round, on their Planetary Institute's action space.
+function TinkeroidTile({ tile, used }: { tile: number; used: boolean }) {
+  const title = `Tinkeroid tile: ${TINKEROID_TILE_NAMES[tile] ?? tile}`;
+  return (
+    <div className="absolute" style={placeStyle(TINKEROID_TILE_SPOT, TINKEROID_TILE_SPOT.w)}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={`/tinkerTiles/${tile}.webp`} alt={title} title={title} className="w-full h-auto drop-shadow" draggable={false} />
+      {used && <ActionCover spot={TINKEROID_TILE_COVER_SPOT} title={title} />}
+    </div>
   );
 }
 
@@ -215,12 +301,18 @@ export function RaceBoard({
   gaiaLevel,
   tiles,
   booster,
+  actions,
+  tinker,
+  lostFleet = false,
 }: {
   player: TimelinePlayer;
   structures: StructureMap;
   gaiaLevel?: number;
   tiles?: PlayerTile[];
   booster?: HeldBooster;
+  actions?: Set<number>; // actions taken this round
+  tinker?: number; // Tinkeroids: the round's tile
+  lostFleet?: boolean; // shows the exploration board
 }) {
   const image = RACE_BOARD_IMAGES[player.raceName];
   const tokens = boardTokens(boardSupply(structures, player.playerId), player.raceName);
@@ -230,15 +322,22 @@ export function RaceBoard({
       <figcaption className="text-xs text-slate-300">
         <span className="font-semibold text-slate-100">{player.playerName}</span> · {player.raceName}
       </figcaption>
-      <div className={`relative w-full ${RACE_BOARD_ASPECT} rounded overflow-hidden bg-slate-800`}>
-        {image && <Image src={`/race_board/${image}`} alt={`${player.raceName} board`} fill sizes="(min-width: 1024px) 50vw, 100vw" className="object-cover" />}
-        {tokens.map((t) => (
-          <Token key={t.key} src={playerTokenSrc(player.raceId, t.kind)} place={t.place} title={t.kind} />
-        ))}
-        {GAIAFORMER_SLOTS.slice(0, gaiaformers).map((place, i) => (
-          <Token key={`gf-${i}`} src={playerTokenSrc(player.raceId, 'Gaiaformer')} place={place} title="Gaiaformer" />
-        ))}
-        {booster && <Booster held={booster} />}
+      <div className="flex items-start justify-between">
+        <div className={`relative ${lostFleet ? '' : 'w-full'} ${RACE_BOARD_ASPECT} rounded overflow-hidden bg-slate-800`} style={lostFleet ? { width: `${WITH_EXPLORATION.board}%` } : undefined}>
+          {image && <Image src={`/race_board/${image}`} alt={`${player.raceName} board`} fill sizes="(min-width: 1024px) 50vw, 100vw" className="object-cover" />}
+          {tokens.map((t) => (
+            <Token key={t.key} src={playerTokenSrc(player.raceId, t.kind)} place={t.place} title={t.kind} />
+          ))}
+          {GAIAFORMER_SLOTS.slice(0, gaiaformers).map((place, i) => (
+            <Token key={`gf-${i}`} src={playerTokenSrc(player.raceId, 'Gaiaformer')} place={place} title="Gaiaformer" />
+          ))}
+          {tinker != null && <TinkeroidTile tile={tinker} used={!!actions?.has(TINKEROID_ACTION)} />}
+          {BOARD_ACTIONS.flatMap(({ ids, spot }) =>
+            ids.filter((id) => actions?.has(id)).map((id) => <ActionCover key={id} spot={spot(player.raceName)} title={actionLabel(id)} />)
+          )}
+          {booster && <Booster held={booster} usedAction={[...BOOSTER_ACTIONS].find((id) => actions?.has(id))} />}
+        </div>
+        {lostFleet && <ExplorationBoard raceName={player.raceName} used={actions} />}
       </div>
       {tiles && <PlayerArea tiles={tiles} />}
     </figure>
@@ -251,6 +350,9 @@ export function RaceBoards({
   levels,
   tiles,
   boosters,
+  actions,
+  tinkers,
+  lostFleet = false,
   className = '',
 }: {
   players: TimelinePlayer[];
@@ -258,6 +360,9 @@ export function RaceBoards({
   levels?: ResearchLevels | null;
   tiles?: Record<number, PlayerTile[]>; // by player; omit for no tile areas
   boosters?: Record<number, HeldBooster>; // by player
+  actions?: Record<number, Set<number>>; // by player: actions taken this round
+  tinkers?: Record<number, number>; // by player: Tinkeroid tile
+  lostFleet?: boolean;
   className?: string;
 }) {
   return (
@@ -270,6 +375,9 @@ export function RaceBoards({
           gaiaLevel={levels?.[p.playerId]?.[3]}
           tiles={tiles && (tiles[p.playerId] ?? [])}
           booster={boosters?.[p.playerId]}
+          actions={actions?.[p.playerId]}
+          tinker={tinkers?.[p.playerId]}
+          lostFleet={lostFleet}
         />
       ))}
     </div>

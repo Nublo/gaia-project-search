@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { layoutHexKeys } from '@/lib/galaxy-map';
-import { buildMapTimeline, claimedArtifacts, decodeMapTimeline, encodeMapTimeline, finishedRounds, mapFrames, researchFrames, stepLabels, takenAdvancedTechs, takenFederations, takenTechs, heldBoosters } from '@/lib/map-timeline';
+import { buildMapTimeline, claimedArtifacts, decodeMapTimeline, encodeMapTimeline, finishedRounds, mapFrames, researchFrames, stepLabels, takenAdvancedTechs, takenFederations, takenTechs, heldBoosters, tinkerTiles, usedActions } from '@/lib/map-timeline';
 
 // A BGA map snapshot over the base 2 player layout: every hex empty space
 // except `planets`, with `buildings` on their hexes.
@@ -246,6 +246,39 @@ describe('boosters', () => {
 
   it('holds none after passing in the last round, and round-trips', () => {
     expect(heldBoosters(timeline, timeline.steps.length)[A]).toBeUndefined();
+    expect(decodeMapTimeline(JSON.parse(JSON.stringify(encodeMapTimeline(timeline))))).toEqual(timeline);
+  });
+});
+
+describe('actions', () => {
+  const ev = (type: string, args: Record<string, unknown>, log = '') => ({ data: [{ type, args, log }] });
+  const timeline = buildMapTimeline([
+    ev('notifyChooseRace', { playerId: B, player_name: 'b', raceId: 15 }),
+    ...logs.slice(0, 4),
+    ev('notifyAction', { playerId: A, actionId: 5 }),
+    ev('notifyAction', { playerId: 1337, actionId: 2 }), // Automa
+    ev('notifyRace6Swap', { playerId: B }),
+    ev('notifyGeneric', { player_name: 'b' }, '${player_name} selects a Tinkeroid tile'),
+    ev('notifyUpdate', { playerId: B, player: { activeTinkerTokenId: 3 } }),
+    ...logs.slice(4, 6),
+    ev('notifyAction', { playerId: A, actionId: 8 }),
+    ...logs.slice(6),
+  ])!;
+  const at = (action: number) => timeline.steps.findIndex((s) => s.action === action) + 1;
+
+  it('makes a step per action, with faction actions of our own', () => {
+    expect(timeline.steps.filter((s) => s.action != null).map((s) => [s.playerId, s.action])).toEqual([[A, 5], [B, 103], [A, 8]]);
+    expect(stepLabels(timeline)[at(5) - 1]).toBe('Action: 7 power: 3 knowledge');
+  });
+
+  it('covers actions until the round is over', () => {
+    expect(usedActions(timeline, at(103))).toEqual({ [A]: new Set([5]), [B]: new Set([103]) });
+    // Round 2: round 1's actions are back.
+    expect(usedActions(timeline, at(8))).toEqual({ [A]: new Set([8]) });
+  });
+
+  it('reads the Tinkeroid tile from the next snapshot, and round-trips', () => {
+    expect(tinkerTiles(timeline, timeline.steps.length)).toEqual({ [B]: 3 });
     expect(decodeMapTimeline(JSON.parse(JSON.stringify(encodeMapTimeline(timeline))))).toEqual(timeline);
   });
 });

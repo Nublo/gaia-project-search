@@ -5,6 +5,7 @@
 // board (step 0) to the final position. Research advances and tech gains are
 // steps too (no map change), so the boards can be replayed alongside the map.
 import { ADVANCED_TECH_LABELS, ARTIFACT_NAMES, BOOSTER_NAMES, FEDERATION_TOKEN_NAMES, GLEENS_FEDERATION_TOKEN, RESEARCH_TRACK_SHORT_NAMES, RaceId, STANDARD_TECH_LABELS, getBuildingName, type ArtifactType } from '@/lib/gaia-constants';
+import { AMBAS_SWAP, BESCODS_RESEARCH, FIRACS_DOWNGRADE, IVITS_SPACE_STATION, TINKEROID_TILE_NAMES, actionLabel } from '@/lib/actions';
 import { MAP_LAYOUT_KEYS, hexKey, layoutHexKeys, type MapLayoutKey, type PlanetMap } from '@/lib/galaxy-map';
 
 // One piece on a hex: buildingId (1 satellite, 2 gaiaformer, 4-9 buildings,
@@ -36,6 +37,8 @@ export interface MapStep {
   // Booster playerId took: in setup (round 0), or on passing, for the next round
   // (0 = none, when passing in the last round). changes is then []
   booster?: number;
+  action?: number; // once-a-round action playerId took (lib/actions.ts); changes is then []
+  tinker?: number; // Tinkeroid tile playerId picked for the round (1-6); changes is then []
 }
 
 export type ResearchLevels = Record<number, number[]>; // playerId -> level on each of the 6 tracks
@@ -176,6 +179,20 @@ function trackFederation(gain: string): number | null {
 }
 
 const PLANETARY_INSTITUTE = 9;
+const AUTOMA = 1337; // solo games' opponent
+
+type PlayerSnapshot = { activeTinkerTokenId?: unknown };
+
+// A player's active Tinkeroid tile in the first snapshot of them after `index`.
+function tinkerTileAfter(events: BgaEvent[], index: number, playerId: number): number | null {
+  for (const e of events.slice(index + 1, index + 200)) {
+    const args = e.args ?? {};
+    const own = Number(args.playerId ?? args.player_id) === playerId ? (args.player as PlayerSnapshot | undefined) : undefined;
+    const snapshot = own ?? (args.players as Record<string, PlayerSnapshot> | undefined)?.[playerId];
+    if (snapshot?.activeTinkerTokenId != null) return Number(snapshot.activeTinkerTokenId) || null;
+  }
+  return null;
+}
 
 type BgaEvent = {
   type: string;
@@ -207,14 +224,33 @@ export function buildMapTimeline(logs: { data: BgaEvent[] }[]): MapTimeline | nu
   let round = 0;
   let gleens: number | null = null;
   let lastFederationGain = '';
+  const playerByName: Record<string, number> = {};
+  const action = (id: number, pid: number) => steps.push({ round: round + 1, playerId: pid, changes: [], action: id });
 
-  for (const e of events) {
+  for (const [index, e] of events.entries()) {
     if (e.type === 'notifyRoundEnd') round++;
     const args = e.args ?? {};
     const playerId = args.playerId != null ? Number(args.playerId) : args.player_id != null ? Number(args.player_id) : null;
     let next: State | null = null;
 
     // Faction starting levels: args.player.research is [unused, track 1 … track 6].
+    if (playerId != null && typeof args.player_name === 'string') playerByName[args.player_name] = playerId;
+    if (e.type === 'notifyAction' && playerId != null && playerId !== AUTOMA) {
+      const id = Number(args.actionId);
+      if (id > 0) action(id, playerId);
+      continue;
+    }
+    if (e.type === 'notifyRace8SpaceStation' && playerId != null) action(IVITS_SPACE_STATION, playerId);
+    if (e.type === 'notifyRace6Swap' && playerId != null) action(AMBAS_SWAP, playerId);
+    if (e.type === 'notifyUpgrade' && playerId != null && Number(args.actionRace11Downgrade) > 0) action(FIRACS_DOWNGRADE, playerId);
+    if (e.type === 'notifyResearch' && playerId != null && Number(args.race12Ability) > 0) action(BESCODS_RESEARCH, playerId);
+    // The tile isn't in the message: the player's next snapshot has it.
+    if (e.type === 'notifyGeneric' && e.log?.includes('selects a Tinkeroid tile')) {
+      const pid = playerByName[String(args.player_name)];
+      const tile = pid != null ? tinkerTileAfter(events, index, pid) : null;
+      if (tile) steps.push({ round: round + 1, playerId: pid, changes: [], tinker: tile });
+      continue;
+    }
     if (e.type === 'notifyChooseRace' && playerId != null) {
       if (Number(args.raceId) === RaceId.GLEENS) gleens = playerId;
       const levels = args.player?.research;
@@ -345,6 +381,8 @@ export function stepLabels(timeline: MapTimeline): string[] {
       return level != null ? `${trackName(step.research)} ${level - 1} → ${level}` : `${trackName(step.research)} +1`;
     }
     if (step.artifact != null) return `Artifact: ${ARTIFACT_NAMES[step.artifact as ArtifactType] ?? step.artifact}`;
+    if (step.action != null) return `Action: ${actionLabel(step.action)}`;
+    if (step.tinker != null) return `Tinkeroid tile: ${TINKEROID_TILE_NAMES[step.tinker] ?? step.tinker}`;
     if (step.booster != null) {
       const name = BOOSTER_NAMES[step.booster] ?? step.booster;
       if (step.round === 0) return `Booster: ${name}`;
@@ -371,8 +409,9 @@ export function stepLabels(timeline: MapTimeline): string[] {
 // Version 4 added the tech an advanced tech covers and federation token steps.
 // Version 5 added the federation token an advanced tech or level 5 turns face down.
 // Version 6 added booster steps (setup picks and passes).
+// Version 7 added action steps and Tinkeroid tile picks.
 
-export const MAP_TIMELINE_VERSION = 6;
+export const MAP_TIMELINE_VERSION = 7;
 
 // [q, r, new planet type or null, flat piece triples (omitted = unchanged, [] = none left)]
 type StoredChange = [number, number, number | null] | [number, number, number | null, number[]];
@@ -384,6 +423,8 @@ type StoredChange = [number, number, number | null] | [number, number, number | 
 // An advanced tech or research step that turns a federation token face down
 // has its fedTokenId at index 8 (the gaps before it null).
 // or, for a booster, [round, player index, [], null, null, null, null, null, null, boosterId]
+// or, for an action, [round, player index, [], null × 7, actionId]
+// or, for a Tinkeroid tile, [round, player index, [], null × 8, tile]
 type StoredStep =
   | [number, number, StoredChange[]]
   | [number, number, StoredChange[], number]
@@ -392,7 +433,9 @@ type StoredStep =
   | [number, number, StoredChange[], null, null, number]
   | [number, number, StoredChange[], null, null, null, number]
   | [number, number, StoredChange[], number | null, number | null, null, null, number | null, number]
-  | [number, number, StoredChange[], null, null, null, null, null, null, number];
+  | [number, number, StoredChange[], null, null, null, null, null, null, number]
+  | [number, number, StoredChange[], null, null, null, null, null, null, null, number]
+  | [number, number, StoredChange[], null, null, null, null, null, null, null, null, number];
 
 export interface StoredMapTimeline {
   l: MapLayoutKey;
@@ -465,6 +508,8 @@ export function encodeMapTimeline(t: MapTimeline): StoredMapTimeline {
     const player = index(step.playerId);
     if (step.artifact != null) return [step.round, player, changes, null, null, step.artifact];
     if (step.federation != null) return [step.round, player, changes, null, null, null, step.federation];
+    if (step.action != null) return [step.round, player, changes, null, null, null, null, null, null, null, step.action];
+    if (step.tinker != null) return [step.round, player, changes, null, null, null, null, null, null, null, null, step.tinker];
     if (step.booster != null) return [step.round, player, changes, null, null, null, null, null, null, step.booster];
     if (step.flips != null) return [step.round, player, changes, step.research ?? null, step.tech ?? null, null, null, step.covers ?? null, step.flips];
     if (step.tech != null) {
@@ -492,7 +537,7 @@ export function encodeMapTimeline(t: MapTimeline): StoredMapTimeline {
 export function decodeMapTimeline(stored: StoredMapTimeline): MapTimeline {
   const planets: PlanetMap = {};
   for (let i = 0; i < stored.m.length; i += 3) planets[hexKey(stored.m[i], stored.m[i + 1])] = stored.m[i + 2];
-  const steps: MapStep[] = stored.s.map(([round, player, changes, track, tech, artifact, federation, covers, flips, booster]) => ({
+  const steps: MapStep[] = stored.s.map(([round, player, changes, track, tech, artifact, federation, covers, flips, booster, action, tinker]) => ({
     round,
     playerId: player < 0 ? null : stored.p[player],
     changes: changes.map(([q, r, planet, pieces]) => {
@@ -513,6 +558,8 @@ export function decodeMapTimeline(stored: StoredMapTimeline): MapTimeline {
     ...(federation != null ? { federation } : {}),
     ...(flips != null ? { flips } : {}),
     ...(booster != null ? { booster } : {}),
+    ...(action != null ? { action } : {}),
+    ...(tinker != null ? { tinker } : {}),
   }));
   const timeline: MapTimeline = { layoutKey: stored.l, planets, steps };
   if (stored.t) timeline.sectors = decodeSectors(stored.t, layoutHexKeys(stored.l));
@@ -594,6 +641,26 @@ export function takenFederations(timeline: MapTimeline, pos: number): Record<num
 }
 
 export const LAST_ROUND = 6;
+
+// The round shown after `pos` steps: the last step's.
+const roundAt = (timeline: MapTimeline, pos: number) => (pos > 0 ? timeline.steps[pos - 1].round : 0);
+
+/** Actions each player has taken this round, after `pos` steps (they come back when the round ends). */
+export function usedActions(timeline: MapTimeline, pos: number): Record<number, Set<number>> {
+  const round = roundAt(timeline, pos);
+  const out: Record<number, Set<number>> = {};
+  for (const s of timeline.steps.slice(0, pos)) {
+    if (s.action != null && s.playerId != null && s.round === round) (out[s.playerId] ??= new Set()).add(s.action);
+  }
+  return out;
+}
+
+/** Each Tinkeroids player's tile for the round shown after `pos` steps. */
+export function tinkerTiles(timeline: MapTimeline, pos: number): Record<number, number> {
+  const out: Record<number, number> = {};
+  for (const s of timeline.steps.slice(0, pos)) if (s.tinker != null && s.playerId != null) out[s.playerId] = s.tinker;
+  return out;
+}
 
 export interface HeldBooster {
   booster: number;

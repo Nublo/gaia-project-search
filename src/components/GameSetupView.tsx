@@ -16,7 +16,7 @@ import { TilePlacementProvider, useTilePlacement } from '@/components/tile-place
 import { BUILDER_GROUPS, ROUND_LAYOUT, type SlotRows } from '@/lib/builder-groups';
 import { mapLayoutKey, type BuildingMap, type PlanetMap } from '@/lib/galaxy-map';
 import { RaceId, getRaceName } from '@/lib/gaia-constants';
-import { claimedArtifacts, finishedRounds, heldBoosters, mapFrames, researchFrames, takenAdvancedTechs, takenFederations, type MapTimeline } from '@/lib/map-timeline';
+import { claimedArtifacts, finishedRounds, heldBoosters, mapFrames, tinkerTiles, usedActions, researchFrames, takenAdvancedTechs, takenFederations, type MapTimeline } from '@/lib/map-timeline';
 
 interface Props {
   players: number;
@@ -79,6 +79,9 @@ export default function GameSetupView({
     [timeline, pos, timelinePlayers, lostFleet]
   );
   const boosters = useMemo(() => (timeline ? heldBoosters(timeline, pos) : undefined), [timeline, pos]);
+  const actions = useMemo(() => (timeline ? usedActions(timeline, pos) : undefined), [timeline, pos]);
+  const allActions = useMemo(() => actions && new Set(Object.values(actions).flatMap((s) => [...s])), [actions]);
+  const tinkers = useMemo(() => (timeline ? tinkerTiles(timeline, pos) : undefined), [timeline, pos]);
   const heldBoosterIds = useMemo(() => boosters && new Set(Object.values(boosters).map((b) => b.booster)), [boosters]);
   const replayMap = frames && timeline ? { ...frames[pos], sectors: timeline.sectors, lantids, artifacts } : null;
   const takenTechs = useMemo(() => (timeline ? takenAdvancedTechs(timeline, pos) : undefined), [timeline, pos]);
@@ -157,6 +160,7 @@ export default function GameSetupView({
               takenTechs={takenTechs}
               // Whoever tops Terraforming takes the token there.
               federationTaken={timelinePlayers.some((p) => levels?.[p.playerId]?.[0] === 5)}
+              usedActions={allActions}
             />
           </Panel>
           <Panel title="Galaxy map">
@@ -172,13 +176,13 @@ export default function GameSetupView({
 
         {frames && timelinePlayers.length > 0 && (
           <Panel title="Player boards">
-            <RaceBoards players={timelinePlayers} structures={frames[pos].structures} levels={levels} tiles={tiles} boosters={boosters} />
+            <RaceBoards players={timelinePlayers} structures={frames[pos].structures} levels={levels} tiles={tiles} boosters={boosters} actions={actions} tinkers={tinkers} lostFleet={lostFleet} />
           </Panel>
         )}
 
         {lostFleet && (
           <Panel title="Lost Fleet ships">
-            <ShipBoards players={players} className="!gap-3" takenArtifacts={takenArtifacts} takenFederations={takenFederationTokens} />
+            <ShipBoards players={players} className="!gap-3" takenArtifacts={takenArtifacts} takenFederations={takenFederationTokens} usedActions={allActions} />
           </Panel>
         )}
 
