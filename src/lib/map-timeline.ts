@@ -4,7 +4,7 @@
 // Each change becomes one step, so the map can be replayed from the empty
 // board (step 0) to the final position. Research advances and tech gains are
 // steps too (no map change), so the boards can be replayed alongside the map.
-import { ADVANCED_TECH_LABELS, ARTIFACT_NAMES, FEDERATION_TOKEN_NAMES, GLEENS_FEDERATION_TOKEN, RESEARCH_TRACK_SHORT_NAMES, RaceId, STANDARD_TECH_LABELS, getBuildingName, type ArtifactType } from '@/lib/gaia-constants';
+import { ADVANCED_TECH_LABELS, ARTIFACT_NAMES, BOOSTER_NAMES, FEDERATION_TOKEN_NAMES, GLEENS_FEDERATION_TOKEN, RESEARCH_TRACK_SHORT_NAMES, RaceId, STANDARD_TECH_LABELS, getBuildingName, type ArtifactType } from '@/lib/gaia-constants';
 import { MAP_LAYOUT_KEYS, hexKey, layoutHexKeys, type MapLayoutKey, type PlanetMap } from '@/lib/galaxy-map';
 
 // One piece on a hex: buildingId (1 satellite, 2 gaiaformer, 4-9 buildings,
@@ -33,6 +33,9 @@ export interface MapStep {
   artifact?: number; // Lost Fleet artifact claimed by playerId (1-13); changes is then []
   federation?: number; // federation token gained by playerId (fedTokenId); changes is then []
   flips?: number; // advanced tech or research to level 5: the federation token turned face down (fedTokenId)
+  // Booster playerId took: in setup (round 0), or on passing, for the next round
+  // (0 = none, when passing in the last round). changes is then []
+  booster?: number;
 }
 
 export type ResearchLevels = Record<number, number[]>; // playerId -> level on each of the 6 tracks
@@ -229,6 +232,11 @@ export function buildMapTimeline(logs: { data: BgaEvent[] }[]): MapTimeline | nu
       }
       continue;
     }
+    if ((e.type === 'notifyChooseBoosterTile' || e.type === 'notifyPass') && playerId != null && args.boosterId != null) {
+      const setup = e.type === 'notifyChooseBoosterTile' && !steps.some((s) => s.round > 0);
+      steps.push({ round: setup ? 0 : round + 1, playerId, changes: [], booster: Number(args.boosterId) || 0 });
+      continue;
+    }
     if (e.type === 'notifyTakeFedToken' && playerId != null) {
       const federation = Number(args.fedTokenId);
       if (federation > 0) steps.push({ round: round + 1, playerId, changes: [], federation });
@@ -337,6 +345,11 @@ export function stepLabels(timeline: MapTimeline): string[] {
       return level != null ? `${trackName(step.research)} ${level - 1} → ${level}` : `${trackName(step.research)} +1`;
     }
     if (step.artifact != null) return `Artifact: ${ARTIFACT_NAMES[step.artifact as ArtifactType] ?? step.artifact}`;
+    if (step.booster != null) {
+      const name = BOOSTER_NAMES[step.booster] ?? step.booster;
+      if (step.round === 0) return `Booster: ${name}`;
+      return step.booster ? `Pass, takes booster: ${name}` : 'Pass';
+    }
     if (step.federation != null) return `Federation token: ${FEDERATION_TOKEN_NAMES[step.federation] ?? step.federation}`;
     if (step.tech != null) {
       return isAdvancedTech(step.tech)
@@ -357,8 +370,9 @@ export function stepLabels(timeline: MapTimeline): string[] {
 // Version 3 added tech-gain and artifact steps and sector tiles (`t`).
 // Version 4 added the tech an advanced tech covers and federation token steps.
 // Version 5 added the federation token an advanced tech or level 5 turns face down.
+// Version 6 added booster steps (setup picks and passes).
 
-export const MAP_TIMELINE_VERSION = 5;
+export const MAP_TIMELINE_VERSION = 6;
 
 // [q, r, new planet type or null, flat piece triples (omitted = unchanged, [] = none left)]
 type StoredChange = [number, number, number | null] | [number, number, number | null, number[]];
@@ -369,6 +383,7 @@ type StoredChange = [number, number, number | null] | [number, number, number | 
 // or, for a federation token, [round, player index, [], null, null, null, fedTokenId]
 // An advanced tech or research step that turns a federation token face down
 // has its fedTokenId at index 8 (the gaps before it null).
+// or, for a booster, [round, player index, [], null, null, null, null, null, null, boosterId]
 type StoredStep =
   | [number, number, StoredChange[]]
   | [number, number, StoredChange[], number]
@@ -376,7 +391,8 @@ type StoredStep =
   | [number, number, StoredChange[], null, number, null, null, number]
   | [number, number, StoredChange[], null, null, number]
   | [number, number, StoredChange[], null, null, null, number]
-  | [number, number, StoredChange[], number | null, number | null, null, null, number | null, number];
+  | [number, number, StoredChange[], number | null, number | null, null, null, number | null, number]
+  | [number, number, StoredChange[], null, null, null, null, null, null, number];
 
 export interface StoredMapTimeline {
   l: MapLayoutKey;
@@ -449,6 +465,7 @@ export function encodeMapTimeline(t: MapTimeline): StoredMapTimeline {
     const player = index(step.playerId);
     if (step.artifact != null) return [step.round, player, changes, null, null, step.artifact];
     if (step.federation != null) return [step.round, player, changes, null, null, null, step.federation];
+    if (step.booster != null) return [step.round, player, changes, null, null, null, null, null, null, step.booster];
     if (step.flips != null) return [step.round, player, changes, step.research ?? null, step.tech ?? null, null, null, step.covers ?? null, step.flips];
     if (step.tech != null) {
       return step.covers != null
@@ -475,7 +492,7 @@ export function encodeMapTimeline(t: MapTimeline): StoredMapTimeline {
 export function decodeMapTimeline(stored: StoredMapTimeline): MapTimeline {
   const planets: PlanetMap = {};
   for (let i = 0; i < stored.m.length; i += 3) planets[hexKey(stored.m[i], stored.m[i + 1])] = stored.m[i + 2];
-  const steps: MapStep[] = stored.s.map(([round, player, changes, track, tech, artifact, federation, covers, flips]) => ({
+  const steps: MapStep[] = stored.s.map(([round, player, changes, track, tech, artifact, federation, covers, flips, booster]) => ({
     round,
     playerId: player < 0 ? null : stored.p[player],
     changes: changes.map(([q, r, planet, pieces]) => {
@@ -495,6 +512,7 @@ export function decodeMapTimeline(stored: StoredMapTimeline): MapTimeline {
     ...(artifact != null ? { artifact } : {}),
     ...(federation != null ? { federation } : {}),
     ...(flips != null ? { flips } : {}),
+    ...(booster != null ? { booster } : {}),
   }));
   const timeline: MapTimeline = { layoutKey: stored.l, planets, steps };
   if (stored.t) timeline.sectors = decodeSectors(stored.t, layoutHexKeys(stored.l));
@@ -576,6 +594,27 @@ export function takenFederations(timeline: MapTimeline, pos: number): Record<num
 }
 
 export const LAST_ROUND = 6;
+
+export interface HeldBooster {
+  booster: number;
+  flipped: boolean; // taken on passing, for a round that hasn't started yet
+}
+
+/**
+ * The booster each player holds after `pos` steps (players who passed in the
+ * last round hold none). One taken on passing stays face down until a step of
+ * the next round has been played.
+ */
+export function heldBoosters(timeline: MapTimeline, pos: number): Record<number, HeldBooster> {
+  const current = pos > 0 ? timeline.steps[pos - 1].round : 0;
+  const out: Record<number, HeldBooster> = {};
+  for (const s of timeline.steps.slice(0, pos)) {
+    if (s.booster == null || s.playerId == null) continue;
+    if (s.booster) out[s.playerId] = { booster: s.booster, flipped: s.round > 0 && current <= s.round };
+    else delete out[s.playerId];
+  }
+  return out;
+}
 
 /**
  * Rounds already finished at a replay position (after `pos` steps): those

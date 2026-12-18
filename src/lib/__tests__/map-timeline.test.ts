@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { layoutHexKeys } from '@/lib/galaxy-map';
-import { buildMapTimeline, claimedArtifacts, decodeMapTimeline, encodeMapTimeline, finishedRounds, mapFrames, researchFrames, stepLabels, takenAdvancedTechs, takenFederations, takenTechs } from '@/lib/map-timeline';
+import { buildMapTimeline, claimedArtifacts, decodeMapTimeline, encodeMapTimeline, finishedRounds, mapFrames, researchFrames, stepLabels, takenAdvancedTechs, takenFederations, takenTechs, heldBoosters } from '@/lib/map-timeline';
 
 // A BGA map snapshot over the base 2 player layout: every hex empty space
 // except `planets`, with `buildings` on their hexes.
@@ -213,6 +213,39 @@ describe('player tiles', () => {
   });
 
   it('round-trips through the stored form', () => {
+    expect(decodeMapTimeline(JSON.parse(JSON.stringify(encodeMapTimeline(timeline))))).toEqual(timeline);
+  });
+});
+
+describe('boosters', () => {
+  const ev = (type: string, args: Record<string, unknown>) => ({ data: [{ type, args }] });
+  const timeline = buildMapTimeline([
+    ...logs.slice(0, 2),
+    ev('notifyChooseBoosterTile', { playerId: A, boosterId: 3 }),
+    ev('notifyChooseBoosterTile', { playerId: B, boosterId: 5 }),
+    ...logs.slice(2, 5),
+    ev('notifyPass', { playerId: A, boosterId: 7 }),
+    ev('notifyPass', { playerId: B, boosterId: 3 }),
+    ...logs.slice(5),
+    ev('notifyPass', { playerId: A, boosterId: 0 }),
+  ])!;
+  const at = (booster: number) => timeline.steps.findIndex((s) => s.booster === booster && s.round > 0) + 1;
+
+  it('holds setup picks face up', () => {
+    expect(timeline.steps.slice(0, 4).every((s) => s.round === 0)).toBe(true);
+    expect(heldBoosters(timeline, 4)).toEqual({ [A]: { booster: 3, flipped: false }, [B]: { booster: 5, flipped: false } });
+  });
+
+  it('shows a booster taken on passing face down until the next round starts', () => {
+    expect(heldBoosters(timeline, at(7))[A]).toEqual({ booster: 7, flipped: true });
+    expect(heldBoosters(timeline, at(3))).toEqual({ [A]: { booster: 7, flipped: true }, [B]: { booster: 3, flipped: true } });
+    // The next step is in round 2.
+    expect(heldBoosters(timeline, at(3) + 1)[A]).toEqual({ booster: 7, flipped: false });
+    expect(stepLabels(timeline)[at(7) - 1]).toMatch(/^Pass, takes booster: /);
+  });
+
+  it('holds none after passing in the last round, and round-trips', () => {
+    expect(heldBoosters(timeline, timeline.steps.length)[A]).toBeUndefined();
     expect(decodeMapTimeline(JSON.parse(JSON.stringify(encodeMapTimeline(timeline))))).toEqual(timeline);
   });
 });

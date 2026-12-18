@@ -16,7 +16,7 @@ import { TilePlacementProvider, useTilePlacement } from '@/components/tile-place
 import { BUILDER_GROUPS, ROUND_LAYOUT, type SlotRows } from '@/lib/builder-groups';
 import { mapLayoutKey, type BuildingMap, type PlanetMap } from '@/lib/galaxy-map';
 import { RaceId, getRaceName } from '@/lib/gaia-constants';
-import { claimedArtifacts, finishedRounds, mapFrames, researchFrames, takenAdvancedTechs, takenFederations, type MapTimeline } from '@/lib/map-timeline';
+import { claimedArtifacts, finishedRounds, heldBoosters, mapFrames, researchFrames, takenAdvancedTechs, takenFederations, type MapTimeline } from '@/lib/map-timeline';
 
 interface Props {
   players: number;
@@ -78,6 +78,8 @@ export default function GameSetupView({
     () => (timeline ? playerTiles(timeline, pos, timelinePlayers, lostFleet) : undefined),
     [timeline, pos, timelinePlayers, lostFleet]
   );
+  const boosters = useMemo(() => (timeline ? heldBoosters(timeline, pos) : undefined), [timeline, pos]);
+  const heldBoosterIds = useMemo(() => boosters && new Set(Object.values(boosters).map((b) => b.booster)), [boosters]);
   const replayMap = frames && timeline ? { ...frames[pos], sectors: timeline.sectors, lantids, artifacts } : null;
   const takenTechs = useMemo(() => (timeline ? takenAdvancedTechs(timeline, pos) : undefined), [timeline, pos]);
   // Lost Fleet's extension is drawn at 57.02% of the board's width.
@@ -170,7 +172,7 @@ export default function GameSetupView({
 
         {frames && timelinePlayers.length > 0 && (
           <Panel title="Player boards">
-            <RaceBoards players={timelinePlayers} structures={frames[pos].structures} levels={levels} tiles={tiles} />
+            <RaceBoards players={timelinePlayers} structures={frames[pos].structures} levels={levels} tiles={tiles} boosters={boosters} />
           </Panel>
         )}
 
@@ -212,7 +214,7 @@ export default function GameSetupView({
           </Panel>
           <Panel title="Boosters">
             <div className="flex-1 flex items-center">
-              <BoosterSlots players={players} fill />
+              <BoosterSlots players={players} fill held={heldBoosterIds} />
             </div>
           </Panel>
         </div>

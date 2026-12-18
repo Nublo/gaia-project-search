@@ -395,6 +395,10 @@ export const BOOSTER_IMAGES: Record<number, string> = {
   14: '14_instanstGaiaCharge2.png',
 };
 
+// Back side, in /public/boosters/flipped/: a booster taken on passing, shown
+// face down until the next round starts.
+export const boosterFlippedImage = (id: number) => `flipped/${BOOSTER_IMAGES[id].replace(/(\.\w+)$/, '_flipped$1')}`;
+
 export function isLostFleetBooster(id: number): boolean {
   return id >= 11;
 }

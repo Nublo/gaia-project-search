@@ -25,7 +25,17 @@ function boosterSlots(count: number, rowWidth: number): SurfaceSlot[] {
 
 // The row of booster slots, shared by /builder and the read-only /game-setup
 // view. Fills its width up to the boosters' natural size, or all of it with `fill`.
-export function BoosterSlots({ players, fill = false, className = '' }: { players: number; fill?: boolean; className?: string }) {
+export function BoosterSlots({
+  players,
+  fill = false,
+  className = '',
+  held,
+}: {
+  players: number;
+  fill?: boolean;
+  className?: string;
+  held?: Set<number>; // replay: boosters players hold, shown by their boards instead
+}) {
   const count = boosterCount(players);
   const rowWidth = count * SLOT_W + (count - 1) * GAP;
   return (
@@ -34,6 +44,7 @@ export function BoosterSlots({ players, fill = false, className = '' }: { player
       className={className}
       style={{ aspectRatio: `${rowWidth} / ${SLOT_H}`, width: fill ? '100%' : `min(100%, ${rowWidth}px)` }}
       slots={boosterSlots(count, rowWidth)}
+      hidden={held && ((_, tileId) => held.has(tileId))}
     />
   );
 }

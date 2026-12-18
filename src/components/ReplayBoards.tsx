@@ -6,6 +6,8 @@ import { TECH_LAYOUT } from '@/lib/builder-groups';
 import {
   ARTIFACT_IMAGES,
   ARTIFACT_NAMES,
+  BOOSTER_IMAGES,
+  BOOSTER_NAMES,
   ADVANCED_TECH_LABELS,
   FEDERATION_TOKEN_IMAGES,
   FEDERATION_TOKEN_NAMES,
@@ -13,6 +15,7 @@ import {
   PLANET_NAMES,
   RESEARCH_TRACK_SHORT_NAMES,
   STANDARD_TECH_LABELS,
+  boosterFlippedImage,
   federationTokenFlippedImage,
   getAdvancedTechImage,
   getStandardTechImage,
@@ -26,6 +29,7 @@ import {
   isAdvancedTech,
   takenFederations,
   takenTechs,
+  type HeldBooster,
   type MapTimeline,
   type ResearchLevels,
   type StructureMap,
@@ -179,19 +183,37 @@ function PlayerArea({ tiles }: { tiles: PlayerTile[] }) {
   );
 }
 
+// A player's booster, beside their board: face down from passing until the next round starts.
+function Booster({ held }: { held: HeldBooster }) {
+  const name = BOOSTER_NAMES[held.booster] ?? `Booster ${held.booster}`;
+  const title = held.flipped ? `Booster for next round: ${name}` : `Booster: ${name}`;
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={`/boosters/${held.flipped ? boosterFlippedImage(held.booster) : BOOSTER_IMAGES[held.booster]}`}
+      alt={title}
+      title={title}
+      className="h-full w-auto drop-shadow"
+      draggable={false}
+    />
+  );
+}
+
 // One player's board: buildings still in supply (and gaiaformers, when the
-// research levels are known) on their slots, with the tiles they've taken
-// below it when `tiles` is given.
+// research levels are known) on their slots, their booster beside it and the
+// tiles they've taken below it, when given.
 export function RaceBoard({
   player,
   structures,
   gaiaLevel,
   tiles,
+  booster,
 }: {
   player: TimelinePlayer;
   structures: StructureMap;
   gaiaLevel?: number;
   tiles?: PlayerTile[];
+  booster?: HeldBooster;
 }) {
   const image = RACE_BOARD_IMAGES[player.raceName];
   const tokens = boardTokens(boardSupply(structures, player.playerId), player.raceName);
@@ -201,7 +223,8 @@ export function RaceBoard({
       <figcaption className="text-xs text-slate-300">
         <span className="font-semibold text-slate-100">{player.playerName}</span> · {player.raceName}
       </figcaption>
-      <div className={`relative w-full ${RACE_BOARD_ASPECT} rounded overflow-hidden bg-slate-800`}>
+      <div className="flex gap-1.5">
+      <div className={`relative flex-1 min-w-0 ${RACE_BOARD_ASPECT} rounded overflow-hidden bg-slate-800`}>
         {image && <Image src={`/race_board/${image}`} alt={`${player.raceName} board`} fill sizes="(min-width: 1024px) 50vw, 100vw" className="object-cover" />}
         {tokens.map((t) => (
           <Token key={t.key} src={playerTokenSrc(player.raceId, t.kind)} place={t.place} title={t.kind} />
@@ -209,6 +232,13 @@ export function RaceBoard({
         {GAIAFORMER_SLOTS.slice(0, gaiaformers).map((place, i) => (
           <Token key={`gf-${i}`} src={playerTokenSrc(player.raceId, 'Gaiaformer')} place={place} title="Gaiaformer" />
         ))}
+      </div>
+      {/* Booster art is 116x353: as tall as the board. */}
+      {booster && (
+        <div className="shrink-0 aspect-[116/353] self-stretch">
+          <Booster held={booster} />
+        </div>
+      )}
       </div>
       {tiles && <PlayerArea tiles={tiles} />}
     </figure>
@@ -220,12 +250,14 @@ export function RaceBoards({
   structures,
   levels,
   tiles,
+  boosters,
   className = '',
 }: {
   players: TimelinePlayer[];
   structures: StructureMap;
   levels?: ResearchLevels | null;
   tiles?: Record<number, PlayerTile[]>; // by player; omit for no tile areas
+  boosters?: Record<number, HeldBooster>; // by player
   className?: string;
 }) {
   return (
@@ -237,6 +269,7 @@ export function RaceBoards({
           structures={structures}
           gaiaLevel={levels?.[p.playerId]?.[3]}
           tiles={tiles && (tiles[p.playerId] ?? [])}
+          booster={boosters?.[p.playerId]}
         />
       ))}
     </div>
