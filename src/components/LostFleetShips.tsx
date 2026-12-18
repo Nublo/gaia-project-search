@@ -3,8 +3,10 @@
 import { BoardSurface, TileList, type SurfaceSlot } from '@/components/tile-placement';
 import { ARTIFACT_GROUP, SHIP_FEDERATION_GROUP, SHIP_TECH_BASE_TYPE, SHIP_TECH_GROUP, shipsInPlay, slotExists } from '@/lib/builder-groups';
 import type { ShipLayout } from '@/types/tech-board-layout';
-import { SHIP_ACTION_SPOTS, actionLabel } from '@/lib/actions';
-import { ActionCover } from '@/components/ReplayBoards';
+import { SHIP_ACTION_SPOTS, SHIP_SHUTTLE_SPOTS, actionLabel } from '@/lib/actions';
+import { playerTokenSrc } from '@/lib/race-board';
+import { ActionCover, Token } from '@/components/ReplayBoards';
+import type { TimelinePlayer } from '@/components/GameMapTimeline';
 
 // Twilight first, then Eclipse, T.F. Mars, Rebellion — the order BGA shows them.
 const SHIP_ORDER = [18, 15, 16, 17];
@@ -32,12 +34,14 @@ export function ShipBoards({
   takenArtifacts,
   takenFederations,
   usedActions,
+  explorers,
 }: {
   players: number;
   className?: string;
   takenArtifacts?: Set<number>; // replay: artifacts claimed so far, removed from Twilight
   takenFederations?: Set<number>; // replay: federation tokens taken so far (a ship has one copy of its own)
   usedActions?: Set<number>; // replay: ship actions taken this round
+  explorers?: Record<number, TimelinePlayer[]>; // replay: by ship type, who explored it, in order
 }) {
   const inPlay = shipsInPlay(players);
   const ships = SHIP_ORDER.flatMap((type) => inPlay.filter((s) => s.type === type));
@@ -61,6 +65,9 @@ export function ShipBoards({
               {Object.entries(SHIP_ACTION_SPOTS[ship.type] ?? {}).map(([id, spot]) =>
                 usedActions?.has(Number(id)) ? <ActionCover key={id} spot={spot} title={actionLabel(Number(id))} /> : null
               )}
+              {(explorers?.[ship.type] ?? []).slice(0, SHIP_SHUTTLE_SPOTS[ship.type]?.length ?? 0).map((p, i) => (
+                <Token key={p.playerId} src={playerTokenSrc(p.raceId, 'Shuttle')} place={SHIP_SHUTTLE_SPOTS[ship.type][i]} title={`${p.raceName} (${p.playerName})`} />
+              ))}
               {/* The ship art has an empty name banner in its top-left corner. */}
               <span className="absolute left-[1.5%] top-[2%] pointer-events-none font-bold uppercase tracking-wide text-white text-[2.2cqw]">
                 {ship.name}

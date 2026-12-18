@@ -18,7 +18,8 @@ import { TilePlacementProvider, useTilePlacement } from '@/components/tile-place
 import { BUILDER_GROUPS, ROUND_LAYOUT, type SlotRows } from '@/lib/builder-groups';
 import { mapLayoutKey, type BuildingMap, type PlanetMap } from '@/lib/galaxy-map';
 import { RaceId, getRaceName } from '@/lib/gaia-constants';
-import { claimedArtifacts, finishedRounds, heldBoosters, mapFrames, tinkerTiles, usedActions, researchFrames, takenAdvancedTechs, takenFederations, type MapTimeline } from '@/lib/map-timeline';
+import { shuttlesPerPlayer } from '@/lib/actions';
+import { claimedArtifacts, finishedRounds, heldBoosters, mapFrames, shipExplorers, tinkerTiles, usedActions, researchFrames, takenAdvancedTechs, takenFederations, type MapTimeline } from '@/lib/map-timeline';
 
 interface Props {
   players: number;
@@ -92,6 +93,23 @@ export default function GameSetupView({
   const actions = useMemo(() => (timeline ? usedActions(timeline, pos) : undefined), [timeline, pos]);
   const allActions = useMemo(() => actions && new Set(Object.values(actions).flatMap((s) => [...s])), [actions]);
   const tinkers = useMemo(() => (timeline ? tinkerTiles(timeline, pos) : undefined), [timeline, pos]);
+  // Lost Fleet: whose shuttles are on each ship, and how many each player has left.
+  const explorers = useMemo(
+    () =>
+      timeline &&
+      Object.fromEntries(
+        Object.entries(shipExplorers(timeline, pos)).map(([ship, ids]) => [ship, ids.flatMap((id) => timelinePlayers.find((p) => p.playerId === id) ?? [])])
+      ),
+    [timeline, pos, timelinePlayers]
+  );
+  const shuttles = useMemo(
+    () =>
+      explorers &&
+      Object.fromEntries(
+        timelinePlayers.map((p) => [p.playerId, shuttlesPerPlayer(players) - Object.values(explorers).flat().filter((e) => e.playerId === p.playerId).length])
+      ),
+    [explorers, timelinePlayers, players]
+  );
   const heldBoosterIds = useMemo(() => boosters && new Set(Object.values(boosters).map((b) => b.booster)), [boosters]);
   const replayMap = frames && timeline ? { ...frames[pos], sectors: timeline.sectors, lantids, artifacts } : null;
   const takenTechs = useMemo(() => (timeline ? takenAdvancedTechs(timeline, pos) : undefined), [timeline, pos]);
@@ -201,6 +219,7 @@ export default function GameSetupView({
                 boosters={boosters}
                 actions={actions}
                 tinkers={tinkers}
+                shuttles={shuttles}
                 lostFleet={lostFleet}
                 // Players and factions are named in the title row.
                 captions={!bare}
@@ -211,7 +230,7 @@ export default function GameSetupView({
 
           {lostFleet && (
             <Panel title="Lost Fleet ships" bare={bare}>
-              <ShipBoards players={players} className={bare ? '!gap-0.5' : '!gap-3'} takenArtifacts={takenArtifacts} takenFederations={takenFederationTokens} usedActions={allActions} />
+              <ShipBoards players={players} className={bare ? '!gap-0.5' : '!gap-3'} takenArtifacts={takenArtifacts} takenFederations={takenFederationTokens} usedActions={allActions} explorers={explorers} />
             </Panel>
           )}
 

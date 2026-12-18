@@ -5,7 +5,7 @@
 // board (step 0) to the final position. Research advances and tech gains are
 // steps too (no map change), so the boards can be replayed alongside the map.
 import { ADVANCED_TECH_LABELS, ARTIFACT_NAMES, BOOSTER_NAMES, FEDERATION_TOKEN_NAMES, GLEENS_FEDERATION_TOKEN, RESEARCH_TRACK_SHORT_NAMES, RaceId, STANDARD_TECH_LABELS, getBuildingName, type ArtifactType } from '@/lib/gaia-constants';
-import { AMBAS_SWAP, BESCODS_RESEARCH, FIRACS_DOWNGRADE, IVITS_SPACE_STATION, TINKEROID_TILE_NAMES, actionLabel } from '@/lib/actions';
+import { AMBAS_SWAP, BESCODS_RESEARCH, FIRACS_DOWNGRADE, IVITS_SPACE_STATION, MOWEYDS_SHIP, SHIP_NAMES, TINKEROID_TILE_NAMES, actionLabel } from '@/lib/actions';
 import { MAP_LAYOUT_KEYS, hexKey, layoutHexKeys, type MapLayoutKey, type PlanetMap } from '@/lib/galaxy-map';
 
 // One piece on a hex: buildingId (1 satellite, 2 gaiaformer, 4-9 buildings,
@@ -39,6 +39,8 @@ export interface MapStep {
   booster?: number;
   action?: number; // once-a-round action playerId took (lib/actions.ts); changes is then []
   tinker?: number; // Tinkeroid tile playerId picked for the round (1-6); changes is then []
+  explore?: number; // Lost Fleet ship (type) playerId explored, or started on (round 0); changes is then []
+  cost?: string; // explore: what it cost, e.g. "VP5 QIC1"
 }
 
 export type ResearchLevels = Record<number, number[]>; // playerId -> level on each of the 6 tracks
@@ -301,8 +303,15 @@ export function buildMapTimeline(logs: { data: BgaEvent[] }[]): MapTimeline | nu
       if (tile) steps.push({ round: round + 1, playerId: pid, changes: [], tinker: tile });
       continue;
     }
+    if (e.type === 'notifyGeneric' && e.log?.includes('to explore [SHIP')) {
+      const pid = playerByName[String(args.player_name)];
+      const cost = String(args.payStr ?? '').replace(/\]\[/g, ' ').replace(/[[\]]/g, '');
+      if (pid != null) steps.push({ round: round + 1, playerId: pid, changes: [], explore: Number(args.shipType), ...(cost ? { cost } : {}) });
+      continue;
+    }
     if (e.type === 'notifyChooseRace' && playerId != null) {
       if (Number(args.raceId) === RaceId.GLEENS) gleens = playerId;
+      if (Number(args.raceId) === RaceId.MOWEYDS) steps.push({ round: 0, playerId, changes: [], explore: MOWEYDS_SHIP });
       const levels = args.player?.research;
       research[playerId] = Array.isArray(levels) && levels.length > RESEARCH_TRACKS
         ? levels.slice(1, RESEARCH_TRACKS + 1).map((l) => Number(l) || 0)
@@ -424,6 +433,19 @@ export function researchFrames(timeline: MapTimeline): ResearchLevels[] | null {
 
 const trackName = (track: number) => RESEARCH_TRACK_SHORT_NAMES[track + 1] ?? `Track ${track + 1}`;
 
+const COST_NAMES: Record<string, string> = { VP: 'VP', QIC: 'QIC', KNOWLEDGE: 'knowledge', POWER: 'power token' };
+
+// "BS VP5 QIC1" -> "brainstone + 5 VP + 1 QIC"
+const exploreCost = (cost: string) =>
+  cost
+    .split(' ')
+    .map((part) => {
+      if (part === 'BS') return 'brainstone';
+      const [, name, n] = part.match(/^([A-Z]+)(\d+)$/) ?? [];
+      return name ? `${n} ${COST_NAMES[name] ?? name}` : part;
+    })
+    .join(' + ');
+
 // Caption of each step ("Mine", "Trading Station → Research Lab",
 // "Navigation 1 → 2", …), derived from the changes so they don't have to be stored.
 export function stepLabels(timeline: MapTimeline): string[] {
@@ -438,6 +460,11 @@ export function stepLabels(timeline: MapTimeline): string[] {
     if (step.artifact != null) return `Artifact: ${ARTIFACT_NAMES[step.artifact as ArtifactType] ?? step.artifact}`;
     if (step.action != null) return `Action: ${actionLabel(step.action)}`;
     if (step.tinker != null) return `Tinkeroid tile: ${TINKEROID_TILE_NAMES[step.tinker] ?? step.tinker}`;
+    if (step.explore != null) {
+      const ship = SHIP_NAMES[step.explore] ?? `ship ${step.explore}`;
+      if (step.round === 0) return `Starts with a shuttle on ${ship}`;
+      return `Explores ${ship}${step.cost ? ` (${exploreCost(step.cost)})` : ''}`;
+    }
     if (step.booster != null) {
       const name = BOOSTER_NAMES[step.booster] ?? step.booster;
       if (step.round === 0) return `Booster: ${name}`;
@@ -466,8 +493,9 @@ export function stepLabels(timeline: MapTimeline): string[] {
 // Version 6 added booster steps (setup picks and passes).
 // Version 7 added action steps and Tinkeroid tile picks.
 // Version 8 added each player's resources after each step.
+// Version 9 added Lost Fleet ship explorations (base games are unchanged).
 
-export const MAP_TIMELINE_VERSION = 8;
+export const MAP_TIMELINE_VERSION = 9;
 
 // [q, r, new planet type or null, flat piece triples (omitted = unchanged, [] = none left)]
 type StoredChange = [number, number, number | null] | [number, number, number | null, number[]];
@@ -481,6 +509,7 @@ type StoredChange = [number, number, number | null] | [number, number, number | 
 // or, for a booster, [round, player index, [], null, null, null, null, null, null, boosterId]
 // or, for an action, [round, player index, [], null × 7, actionId]
 // or, for a Tinkeroid tile, [round, player index, [], null × 8, tile]
+// or, for an exploration, [round, player index, [], null × 9, ship type, cost]
 type StoredStep =
   | [number, number, StoredChange[]]
   | [number, number, StoredChange[], number]
@@ -491,7 +520,8 @@ type StoredStep =
   | [number, number, StoredChange[], number | null, number | null, null, null, number | null, number]
   | [number, number, StoredChange[], null, null, null, null, null, null, number]
   | [number, number, StoredChange[], null, null, null, null, null, null, null, number]
-  | [number, number, StoredChange[], null, null, null, null, null, null, null, null, number];
+  | [number, number, StoredChange[], null, null, null, null, null, null, null, null, number]
+  | [number, number, StoredChange[], null, null, null, null, null, null, null, null, null, number, string?];
 
 export interface StoredMapTimeline {
   l: MapLayoutKey;
@@ -569,6 +599,11 @@ export function encodeMapTimeline(t: MapTimeline): StoredMapTimeline {
     if (step.federation != null) return [step.round, player, changes, null, null, null, step.federation];
     if (step.action != null) return [step.round, player, changes, null, null, null, null, null, null, null, step.action];
     if (step.tinker != null) return [step.round, player, changes, null, null, null, null, null, null, null, null, step.tinker];
+    if (step.explore != null) {
+      return step.cost
+        ? [step.round, player, changes, null, null, null, null, null, null, null, null, null, step.explore, step.cost]
+        : [step.round, player, changes, null, null, null, null, null, null, null, null, null, step.explore];
+    }
     if (step.booster != null) return [step.round, player, changes, null, null, null, null, null, null, step.booster];
     if (step.flips != null) return [step.round, player, changes, step.research ?? null, step.tech ?? null, null, null, step.covers ?? null, step.flips];
     if (step.tech != null) {
@@ -603,7 +638,7 @@ export function encodeMapTimeline(t: MapTimeline): StoredMapTimeline {
 export function decodeMapTimeline(stored: StoredMapTimeline): MapTimeline {
   const planets: PlanetMap = {};
   for (let i = 0; i < stored.m.length; i += 3) planets[hexKey(stored.m[i], stored.m[i + 1])] = stored.m[i + 2];
-  const steps: MapStep[] = stored.s.map(([round, player, changes, track, tech, artifact, federation, covers, flips, booster, action, tinker]) => ({
+  const steps: MapStep[] = stored.s.map(([round, player, changes, track, tech, artifact, federation, covers, flips, booster, action, tinker, explore, cost]) => ({
     round,
     playerId: player < 0 ? null : stored.p[player],
     changes: changes.map(([q, r, planet, pieces]) => {
@@ -626,6 +661,8 @@ export function decodeMapTimeline(stored: StoredMapTimeline): MapTimeline {
     ...(booster != null ? { booster } : {}),
     ...(action != null ? { action } : {}),
     ...(tinker != null ? { tinker } : {}),
+    ...(explore != null ? { explore } : {}),
+    ...(cost != null ? { cost } : {}),
   }));
   const timeline: MapTimeline = { layoutKey: stored.l, planets, steps };
   if (stored.t) timeline.sectors = decodeSectors(stored.t, layoutHexKeys(stored.l));
@@ -730,6 +767,13 @@ export function usedActions(timeline: MapTimeline, pos: number): Record<number, 
   for (const s of timeline.steps.slice(0, pos)) {
     if (s.action != null && s.playerId != null && s.round === round) (out[s.playerId] ??= new Set()).add(s.action);
   }
+  return out;
+}
+
+/** Who has explored each Lost Fleet ship (by type) after `pos` steps, in order. */
+export function shipExplorers(timeline: MapTimeline, pos: number): Record<number, number[]> {
+  const out: Record<number, number[]> = {};
+  for (const s of timeline.steps.slice(0, pos)) if (s.explore != null && s.playerId != null) (out[s.explore] ??= []).push(s.playerId);
   return out;
 }
 

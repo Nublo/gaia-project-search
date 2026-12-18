@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { layoutHexKeys } from '@/lib/galaxy-map';
-import { buildMapTimeline, claimedArtifacts, decodeMapTimeline, encodeMapTimeline, finishedRounds, mapFrames, researchFrames, stepLabels, takenAdvancedTechs, takenFederations, takenTechs, heldBoosters, tinkerTiles, usedActions } from '@/lib/map-timeline';
+import { buildMapTimeline, claimedArtifacts, decodeMapTimeline, encodeMapTimeline, finishedRounds, mapFrames, researchFrames, stepLabels, takenAdvancedTechs, takenFederations, takenTechs, heldBoosters, tinkerTiles, usedActions, shipExplorers } from '@/lib/map-timeline';
 
 // A BGA map snapshot over the base 2 player layout: every hex empty space
 // except `planets`, with `buildings` on their hexes.
@@ -276,6 +276,33 @@ describe('resources', () => {
     const stored = JSON.parse(JSON.stringify(encodeMapTimeline(timeline)));
     expect(stored.v.filter((f: unknown) => f !== 0).length).toBeLessThan(stored.v.length);
     expect(decodeMapTimeline(stored).resources).toEqual(timeline.resources);
+  });
+});
+
+describe('explorations', () => {
+  const ev = (type: string, args: Record<string, unknown>, log = '') => ({ data: [{ type, args, log }] });
+  const explore = (player_name: string, shipType: number, payStr: string) =>
+    ev('notifyGeneric', { player_name, shipType, payStr }, '${player_name} pays ${payStr} to explore [SHIP${shipType}]');
+  const timeline = buildMapTimeline([
+    ev('notifyChooseRace', { playerId: A, player_name: 'a', raceId: 5 }),
+    ev('notifyChooseRace', { playerId: B, player_name: 'b', raceId: 17 }), // Moweyds
+    ...logs.slice(0, 4),
+    explore('a', 16, '[BS][VP5][QIC1]'),
+    explore('b', 18, '[VP5]'),
+    ev('notifyGeneric', { shipType: 15 }, 'Automa explores [SHIP${shipType}]'),
+  ])!;
+
+  it('labels each exploration with its cost, and the Moweyds start on T.F. Mars', () => {
+    const labels = stepLabels(timeline).filter((_, i) => timeline.steps[i].explore != null);
+    expect(labels).toEqual(['Starts with a shuttle on T.F. Mars', 'Explores T.F. Mars (brainstone + 5 VP + 1 QIC)', 'Explores Twilight (5 VP)']);
+  });
+
+  it('lists who explored each ship in order, and round-trips', () => {
+    const end = timeline.steps.length;
+    expect(shipExplorers(timeline, 0)).toEqual({});
+    expect(shipExplorers(timeline, end - 1)).toEqual({ 16: [B, A] });
+    expect(shipExplorers(timeline, end)).toEqual({ 16: [B, A], 18: [B] });
+    expect(decodeMapTimeline(JSON.parse(JSON.stringify(encodeMapTimeline(timeline))))).toEqual(timeline);
   });
 });
 

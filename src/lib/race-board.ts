@@ -30,7 +30,7 @@ export const RACE_BOARD_IMAGES: Record<string, string> = {
 
 export const RACE_BOARD_ASPECT = 'aspect-[1638/934]';
 
-export type TokenKind = 'Mine' | 'Trading Station' | 'Lab' | 'Academy' | 'PI' | 'Gaiaformer' | 'Sat';
+export type TokenKind = 'Mine' | 'Trading Station' | 'Lab' | 'Academy' | 'PI' | 'Gaiaformer' | 'Sat' | 'Shuttle';
 
 // Structure token folders, one per faction color (raceSpriteRow order).
 const COLOR_FOLDERS = ['blue', 'yellow', 'brown', 'red', 'orange', 'black', 'white', 'pink', 'cyan'];
@@ -46,7 +46,7 @@ const WEBP: Record<string, TokenKind[]> = {
 export function tokenSrc(spriteRow: number, kind: TokenKind): string {
   const folder = COLOR_FOLDERS[spriteRow] ?? COLOR_FOLDERS[0];
   const ext = WEBP[folder]?.includes(kind) ? 'webp' : 'png';
-  const name = folder === 'blue' ? `${kind}_blue` : kind;
+  const name = folder === 'blue' && kind !== 'Shuttle' ? `${kind}_blue` : kind;
   return encodeURI(`/race_board/structures/${folder}/${name}.${ext}`);
 }
 

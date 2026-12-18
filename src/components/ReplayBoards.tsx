@@ -18,6 +18,7 @@ import {
   TECH_ACTION_SPOTS,
   TINKEROID_ACTION,
   TINKEROID_TILE_NAMES,
+  waitingShuttleSpots,
   actionLabel,
   type ActionSpot,
 } from '@/lib/actions';
@@ -116,7 +117,7 @@ export function ResearchBoard({ levels, players, lostFleet }: { levels: Research
   );
 }
 
-function Token({ src, place, title }: { src: string; place: TokenPlace; title: string }) {
+export function Token({ src, place, title }: { src: string; place: TokenPlace; title: string }) {
   return (
     <div className="absolute" style={placeStyle(place, place.w)} title={title}>
       {/* Token images are small; plain img avoids one optimizer request per piece. */}
@@ -259,7 +260,8 @@ const EXPLORATION_PER_BOARD = (934 / 1638) / (424 / 146); // width ratio for equ
 const WITH_EXPLORATION = { board: 99.4 / (1 + EXPLORATION_PER_BOARD), exploration: (99.4 * EXPLORATION_PER_BOARD) / (1 + EXPLORATION_PER_BOARD) };
 const explorationImage = (raceName: string) => `/exploration-boards/${raceName.replace(/[^A-Za-z]/g, '')}.webp`;
 
-function ExplorationBoard({ raceName, used }: { raceName: string; used?: Set<number> }) {
+function ExplorationBoard({ player, used, shuttles = 0 }: { player: TimelinePlayer; used?: Set<number>; shuttles?: number }) {
+  const { raceName, raceId } = player;
   return (
     <div className="relative aspect-[146/424] rounded overflow-hidden" style={{ width: `${WITH_EXPLORATION.exploration}%` }}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -267,6 +269,9 @@ function ExplorationBoard({ raceName, used }: { raceName: string; used?: Set<num
       {Object.entries(EXPLORATION_ACTION_SPOTS).map(([id, spot]) =>
         used?.has(Number(id)) ? <ActionCover key={id} spot={spot} title={actionLabel(Number(id))} /> : null
       )}
+      {waitingShuttleSpots(raceName).slice(0, shuttles).map((spot, i) => (
+        <Token key={`shuttle-${i}`} src={playerTokenSrc(raceId, 'Shuttle')} place={spot} title="Shuttle" />
+      ))}
     </div>
   );
 }
@@ -303,6 +308,7 @@ export function RaceBoard({
   booster,
   actions,
   tinker,
+  shuttles,
   lostFleet = false,
   caption = true,
 }: {
@@ -313,6 +319,7 @@ export function RaceBoard({
   booster?: HeldBooster;
   actions?: Set<number>; // actions taken this round
   tinker?: number; // Tinkeroids: the round's tile
+  shuttles?: number; // Lost Fleet: shuttles still on the exploration board
   lostFleet?: boolean; // shows the exploration board
   caption?: boolean; // the player and faction above the board
 }) {
@@ -341,7 +348,7 @@ export function RaceBoard({
           )}
           {booster && <Booster held={booster} usedAction={[...BOOSTER_ACTIONS].find((id) => actions?.has(id))} />}
         </div>
-        {lostFleet && <ExplorationBoard raceName={player.raceName} used={actions} />}
+        {lostFleet && <ExplorationBoard player={player} used={actions} shuttles={shuttles} />}
       </div>
       {tiles && <PlayerArea tiles={tiles} />}
     </figure>
@@ -356,6 +363,7 @@ export function RaceBoards({
   boosters,
   actions,
   tinkers,
+  shuttles,
   lostFleet = false,
   captions = true,
   className = '',
@@ -367,6 +375,7 @@ export function RaceBoards({
   boosters?: Record<number, HeldBooster>; // by player
   actions?: Record<number, Set<number>>; // by player: actions taken this round
   tinkers?: Record<number, number>; // by player: Tinkeroid tile
+  shuttles?: Record<number, number>; // by player: shuttles that haven't explored a ship
   lostFleet?: boolean;
   captions?: boolean;
   className?: string;
@@ -383,6 +392,7 @@ export function RaceBoards({
           booster={boosters?.[p.playerId]}
           actions={actions?.[p.playerId]}
           tinker={tinkers?.[p.playerId]}
+          shuttles={shuttles?.[p.playerId]}
           lostFleet={lostFleet}
           caption={captions}
         />

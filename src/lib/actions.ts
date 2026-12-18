@@ -66,6 +66,10 @@ export const TINKEROID_TILE_NAMES: Record<number, string> = {
   6: '2 QIC',
 };
 
+// Lost Fleet ships (BGA lostFleet.ships[].type).
+export const SHIP_NAMES: Record<number, string> = { 15: 'Eclipse', 16: 'T.F. Mars', 17: 'Rebellion', 18: 'Twilight' };
+export const MOWEYDS_SHIP = 16; // the Moweyds start with a shuttle on T.F. Mars
+
 /** A spot on a surface, in % of its width (x, w) and height (y). */
 export interface ActionSpot {
   x: number;
@@ -89,6 +93,26 @@ export interface ActionSpots {
   booster: ActionSpot; // on a booster
   tech: Record<string, ActionSpot>; // on a tech tile, by techId
 }
+
+// The shuttle spaces 1-4 of each ship, filled in the order players explore it.
+const shuttleSpaces = (width: number, height: number, x: number, ys: number[]): ActionSpot[] =>
+  ys.map((y) => ({ x: (x / width) * 100, y: (y / height) * 100, w: (46 / width) * 100 }));
+export const SHIP_SHUTTLE_SPOTS: Record<number, ActionSpot[]> = {
+  15: shuttleSpaces(1164, 377, 339, [93, 161, 224, 289]),
+  16: shuttleSpaces(1162, 377, 261.5, [96, 160, 223, 286]),
+  17: shuttleSpaces(1158, 377, 245.5, [95, 161, 224, 290]),
+  18: shuttleSpaces(1155, 375, 266.5, [99, 162, 226, 290]),
+};
+
+// Where shuttles wait on an exploration board (146x424), in the order the
+// spaces are kept filled. The top one is for 3-4 players only; the Moweyds'
+// bottom one is empty, as that shuttle starts on T.F. Mars.
+const waiting = (y: number): ActionSpot => ({ x: (93 / 146) * 100, y: (y / 424) * 100, w: (44 / 146) * 100 });
+const WAITING_SPOTS = [waiting(368), waiting(297), waiting(225)];
+export const waitingShuttleSpots = (raceName: string) => (raceName === 'Moweyds' ? WAITING_SPOTS.slice(1) : WAITING_SPOTS);
+
+/** Shuttles per player, the Moweyds' one on T.F. Mars included. */
+export const shuttlesPerPlayer = (players: number) => (players > 2 ? 3 : 2);
 
 export const ACTION_SPOTS: ActionSpots = spots;
 
