@@ -24,7 +24,7 @@ const POWER = [
 
 const outline = '[text-shadow:0_0_2px_#000,0_0_2px_#000,0_0_3px_#000]';
 
-function PlayerPanel({ player, seat, resources, active }: { player: TimelinePlayer; seat: number; resources?: PlayerResources; active: boolean }) {
+function PlayerPanel({ player, resources, active }: { player: TimelinePlayer; resources?: PlayerResources; active: boolean }) {
   const color = ROW_COLORS[raceSpriteRow(player.raceId)];
   return (
     <div
@@ -39,9 +39,6 @@ function PlayerPanel({ player, seat, resources, active }: { player: TimelinePlay
         <span className="relative w-7 shrink-0" title="Victory points">
           <img src="/icons/vp.png" alt="VP" className="w-full h-auto" />
           <span className={`absolute inset-0 flex items-center justify-center text-[11px] font-black text-white ${outline}`}>{resources?.[0] ?? '–'}</span>
-        </span>
-        <span className="w-5 h-5 shrink-0 rounded-full bg-green-700 text-[11px] font-bold text-white flex items-center justify-center" title="Seat">
-          {seat}
         </span>
       </div>
       <div className="grid grid-cols-4 gap-1">
@@ -80,8 +77,8 @@ export function PlayerPanels({
 }) {
   return (
     <div className="space-y-1 p-1">
-      {players.map((p, i) => (
-        <PlayerPanel key={p.playerId} player={p} seat={i + 1} resources={resources?.[p.playerId]} active={p.playerId === activePlayer} />
+      {players.map((p) => (
+        <PlayerPanel key={p.playerId} player={p} resources={resources?.[p.playerId]} active={p.playerId === activePlayer} />
       ))}
     </div>
   );

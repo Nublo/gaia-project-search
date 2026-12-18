@@ -10,6 +10,7 @@ import { BoosterSlots } from '@/components/BoosterRow';
 import { MapCanvas } from '@/components/GalaxyMap';
 import { BgaLink, TimelineMap, openingPos, type TimelinePlayer } from '@/components/GameMapTimeline';
 import { PlayerPanels } from '@/components/PlayerPanels';
+import { ReplayLog } from '@/components/ReplayLog';
 import { FinalScoringMarkers, PlanetCounters, RaceBoards, ResearchMarkers, playerTiles } from '@/components/ReplayBoards';
 import { COUNTER_GAP, COUNTER_W, EXT_PLANET_SPOTS, PLANET_SPOTS } from '@/lib/round-board-markers';
 import { RACE_IMAGE_FILES } from '@/components/SearchCriteriaSummary';
@@ -94,7 +95,7 @@ export default function GameSetupView({
   const heldBoosterIds = useMemo(() => boosters && new Set(Object.values(boosters).map((b) => b.booster)), [boosters]);
   const replayMap = frames && timeline ? { ...frames[pos], sectors: timeline.sectors, lantids, artifacts } : null;
   const takenTechs = useMemo(() => (timeline ? takenAdvancedTechs(timeline, pos) : undefined), [timeline, pos]);
-  // A replay is laid out edge to edge, with a column on the right for its log.
+  // A replay is laid out edge to edge, with a column on the right for its players and log.
   const bare = timeline != null;
   // Lost Fleet's extension is drawn at 57.02% of the board's width.
   const extScale = 100 / ROUND_LAYOUT.lostFleetExtension.width;
@@ -162,8 +163,9 @@ export default function GameSetupView({
             </div>
           </header>
 
-          {/* Both boards are close to square, so equal columns give equal heights;
-              a replay keeps the research board at 70% of that, for a bigger map. */}
+          {/* Both boards are close to square, so equal columns give equal heights.
+              A replay keeps the research board at 70% of that, and its height is
+              the row's: the map and slider fit into it. */}
           <div className={`grid ${bare ? 'gap-0.5 lg:grid-cols-[7fr_10fr]' : 'gap-3 lg:grid-cols-2'}`}>
             <Panel title="Technologies" bare={bare}>
               <TechBoardSurface
@@ -176,9 +178,11 @@ export default function GameSetupView({
                 usedActions={allActions}
               />
             </Panel>
-            <Panel title="Galaxy map" bare={bare}>
+            <Panel title="Galaxy map" bare={bare} className={bare ? 'relative' : ''}>
               {timeline ? (
-                <TimelineMap timeline={timeline} players={timelinePlayers} pos={pos} onPosChange={setPos} className="w-full" />
+                <div className="lg:absolute lg:inset-0">
+                  <TimelineMap timeline={timeline} players={timelinePlayers} pos={pos} onPosChange={setPos} className="w-full" fit />
+                </div>
               ) : (
                 <div className="flex-1 flex items-center">
                   <MapCanvas layoutKey={mapLayoutKey(players, lostFleet, largeMap)} planets={planets} buildings={buildings} className="w-full" />
@@ -249,9 +253,13 @@ export default function GameSetupView({
           </div>
         </div>
         {bare && (
-          // Players and, below them, room for the game log: beside everything else and always in view.
-          <aside aria-label="Players and game log" className="hidden lg:block sticky top-0 h-screen overflow-y-auto border-l-2 border-slate-950 bg-slate-900">
-            <PlayerPanels players={timelinePlayers} resources={timeline.resources?.[pos]} activePlayer={pos > 0 ? timeline.steps[pos - 1].playerId : null} />
+          // Players and, below them, the game log. Absolute, so the log scrolls
+          // within the height of the sections beside it instead of stretching them.
+          <aside aria-label="Players and game log" className="hidden lg:block relative border-l-2 border-slate-950 bg-slate-900">
+            <div className="absolute inset-0 flex flex-col overflow-y-auto">
+              <PlayerPanels players={timelinePlayers} resources={timeline.resources?.[pos]} activePlayer={pos > 0 ? timeline.steps[pos - 1].playerId : null} />
+              <ReplayLog timeline={timeline} players={timelinePlayers} pos={pos} onPosChange={setPos} className="flex-1 min-h-40" />
+            </div>
           </aside>
         )}
       </div>

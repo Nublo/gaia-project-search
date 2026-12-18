@@ -94,12 +94,14 @@ export function TimelineMap({
   className = '',
   pos: controlledPos,
   onPosChange,
+  fit = false,
 }: {
   timeline: MapTimeline;
   players: TimelinePlayer[];
   className?: string;
   pos?: number;
   onPosChange?: (pos: number) => void;
+  fit?: boolean; // on wide screens, fill the parent's height: the map shrinks to leave room for the slider
 }) {
   const { steps } = timeline;
   const [ownPos, setOwnPos] = useState(() => openingPos(timeline));
@@ -130,17 +132,18 @@ export function TimelineMap({
   const pct = (p: number) => (steps.length ? (p / steps.length) * 100 : 0);
 
   return (
-    <div className={`space-y-3 ${className}`}>
+    <div className={`${fit ? 'space-y-1 lg:flex lg:h-full lg:flex-col' : 'space-y-3'} ${className}`}>
       <MapCanvas
+        fit={fit}
         layoutKey={timeline.layoutKey}
         planets={frame.planets}
         structures={frame.structures}
         spriteRows={spriteRows}
-        className="w-full"
+        className={fit ? 'w-full lg:min-h-0 lg:flex-1' : 'w-full'}
       />
 
       <div
-        className="space-y-2"
+        className={fit ? 'px-1' : 'space-y-2'}
         onKeyDown={(e) => {
           if (e.key === 'Home') go(0);
           if (e.key === 'End') go(steps.length);
@@ -190,7 +193,7 @@ export function TimelineMap({
             ›
           </button>
         </div>
-        <p className="text-sm text-slate-200 min-h-5" aria-live="polite">
+        <p className={`text-sm text-slate-200 min-h-5 ${fit ? 'lg:truncate' : ''}`} aria-live="polite">
           <span className="text-slate-400 tabular-nums mr-2">
             {pos}/{steps.length}
           </span>

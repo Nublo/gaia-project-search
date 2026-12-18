@@ -273,6 +273,7 @@ export function MapCanvas({
   onHexClick,
   onHexRightClick,
   className = '',
+  fit = false,
   children,
 }: {
   layoutKey: MapLayoutKey;
@@ -284,12 +285,19 @@ export function MapCanvas({
   onHexClick?: (hex: MapHex) => void;
   onHexRightClick?: (hex: MapHex) => void;
   className?: string; // width classes
+  // On wide screens, the largest map that fits the box `className` gives it,
+  // centred; the box then needs a height of its own.
+  fit?: boolean;
   children?: ReactNode;
 }) {
   const geometry = useMemo(() => mapGeometry(layoutKey), [layoutKey]);
+  const ratio = geometry.width / geometry.height;
   return (
-    <div className={`relative mx-auto rounded bg-[#010203] ${className}`}>
-      <div className="relative w-full" style={{ aspectRatio: `${geometry.width} / ${geometry.height}` }}>
+    <div className={`relative mx-auto rounded bg-[#010203] ${fit ? 'lg:[container-type:size] lg:flex lg:items-center lg:justify-center' : ''} ${className}`}>
+      <div
+        className={`relative w-full ${fit ? 'lg:w-[var(--fit-w)] lg:shrink-0' : ''}`}
+        style={{ aspectRatio: `${geometry.width} / ${geometry.height}`, ...(fit ? { '--fit-w': `min(100cqw, ${ratio * 100}cqh)` } : {}) } as React.CSSProperties}
+      >
         {geometry.sectors.map((s, i) => (
           <div key={`s${i}`} className="absolute pointer-events-none" style={boxStyle(s, geometry)}>
             <div className="absolute inset-0" style={{ clipPath: SECTOR_CLIP }}>
