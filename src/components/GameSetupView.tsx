@@ -36,6 +36,7 @@ interface Props {
   timeline?: MapTimeline;
   timelinePlayers?: TimelinePlayer[];
   tableId?: number;
+  shareable?: boolean; // false for a replay that exists only in this browser tab: its link shows nothing to others
 }
 
 // A replay drops panel titles and padding, to leave the boards as much room as possible.
@@ -71,6 +72,7 @@ export default function GameSetupView({
   timeline,
   timelinePlayers = [],
   tableId,
+  shareable = true,
 }: Props) {
   const placement = useTilePlacement(BUILDER_GROUPS, slots, lostFleet, players);
   const [copied, setCopied] = useState(false);
@@ -166,13 +168,15 @@ export default function GameSetupView({
               )}
             </div>
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={copyLink}
-                className="text-sm font-semibold px-4 py-2 rounded border border-slate-600 text-slate-200 hover:bg-slate-800 transition-colors"
-              >
-                {copied ? 'Link copied!' : 'Copy link'}
-              </button>
+              {shareable && (
+                <button
+                  type="button"
+                  onClick={copyLink}
+                  className="text-sm font-semibold px-4 py-2 rounded border border-slate-600 text-slate-200 hover:bg-slate-800 transition-colors"
+                >
+                  {copied ? 'Link copied!' : 'Copy link'}
+                </button>
+              )}
               {tableId != null && <BgaLink tableId={tableId} />}
               <Link
                 href={`/builder?${query}`}

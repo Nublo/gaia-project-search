@@ -1,6 +1,7 @@
 import { unstable_cache } from 'next/cache';
 import { prisma } from '@/lib/db';
 import { CACHE_REVALIDATE_SECONDS, CACHE_TAG_GAME_COUNT, CACHE_TAG_LOST_FLEET_COUNT } from '@/lib/cache';
+import Link from 'next/link';
 import SearchSection from './SearchSection';
 
 // The finished-game count changes only when the daily collector adds games, so
@@ -32,6 +33,10 @@ export default async function Home() {
         <SearchSection />
         <p className="text-center text-gray-500 text-sm mt-4">
           {gameCount.toLocaleString()} base games ({lostFleetGameCount.toLocaleString()} Lost Fleet)
+          {' · '}
+          <Link href="/import" className="text-blue-600 hover:underline">
+            Import a replay from BGA
+          </Link>
         </p>
       </div>
     </div>

@@ -45,7 +45,7 @@ export default function GameMapTimeline({
 }: {
   timeline: MapTimeline;
   players: TimelinePlayer[];
-  tableId: number;
+  tableId?: number;
   lostFleet: boolean;
 }) {
   const [pos, setPos] = useState(() => openingPos(timeline));
@@ -75,7 +75,7 @@ export default function GameMapTimeline({
             </li>
           ))}
         </ul>
-        <BgaLink tableId={tableId} />
+        {tableId != null && <BgaLink tableId={tableId} />}
       </div>
       <TimelineMap timeline={timeline} players={players} pos={pos} onPosChange={setPos} />
       {research && <ResearchBoard levels={research[pos]} players={players} lostFleet={lostFleet} />}

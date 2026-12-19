@@ -49,6 +49,8 @@ Example search queries:
 - `setup` (JSONB, nullable) — `StoredBoardSetup` (`src/lib/board-setup.ts`): techs, scoring tiles, boosters, ships, factions in seat order. Built from the replay page's starting board (`raw_game_log.rawLog.gamedatas.board`, any game collected via the replay page) or, for Lost Fleet, the log's own `board` copies; shown by `/game-setup?table=<id>` (which falls back to `/timeline/<id>` without it); written by `storeGame()` / `storeStartBoard()`, sent to remote by `push-to-remote.ts`
 - Kept out of `games` so searches never load it (~2 KB per game)
 
+**Importing a replay** (`/import`): a bookmarklet (`src/lib/bga-replay-bookmarklet.ts`) reads the full log and starting board off an open BGA replay page (the game runs in an iframe of `/tablereplay`) and hands them to `/import` in a new tab by `postMessage`. `src/lib/import-replay.ts` builds the timeline and setup in the browser and `src/components/ImportReplay.tsx` shows them like `/game-setup?table=<id>`. Nothing reaches the server or the database; the game is kept in `sessionStorage`, so it survives a reload of that tab only.
+
 ### Key Implementation Notes
 
 **Re-parsing existing games**: `raw_game_log.rawLog.data.logs` contains the full BGA event stream, so most new fields can be backfilled from data already in the local database — never delete and re-collect from BGA to get a new field.

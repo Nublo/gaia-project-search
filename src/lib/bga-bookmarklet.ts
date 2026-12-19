@@ -97,7 +97,12 @@ window.open(${JSON.stringify(builderUrl)} + '?' + params.toString(), '_blank');
 
 /** `javascript:` URL to use as the bookmark's href. */
 export function buildBookmarklet(builderUrl: string): string {
-  const code = bookmarkletBody(builderUrl)
+  return toBookmarkletHref(bookmarkletBody(builderUrl));
+}
+
+/** Packs a script (no `//` comments: its lines are joined) into a `javascript:` URL. */
+export function toBookmarkletHref(body: string): string {
+  const code = body
     .split('\n')
     .map((line) => line.trim())
     .filter(Boolean)
