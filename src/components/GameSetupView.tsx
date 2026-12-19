@@ -110,6 +110,8 @@ export default function GameSetupView({
       ),
     [explorers, timelinePlayers, players]
   );
+  const resources = timeline?.resources?.[pos];
+  const activePlayer = timeline && pos > 0 ? timeline.steps[pos - 1].playerId : null;
   const heldBoosterIds = useMemo(() => boosters && new Set(Object.values(boosters).map((b) => b.booster)), [boosters]);
   const replayMap = frames && timeline ? { ...frames[pos], sectors: timeline.sectors, lantids, artifacts } : null;
   const takenTechs = useMemo(() => (timeline ? takenAdvancedTechs(timeline, pos) : undefined), [timeline, pos]);
@@ -185,6 +187,15 @@ export default function GameSetupView({
               A replay keeps the research board at 70% of that, and its height is
               the row's: the map and slider fit into it. */}
           <div className={`grid ${bare ? 'gap-0.5 lg:grid-cols-[7fr_10fr]' : 'gap-3 lg:grid-cols-2'}`}>
+            {bare && (
+              // Narrow screens have no column on the right: the players go on top, without the log.
+              <PlayerPanels
+                players={timelinePlayers}
+                resources={resources}
+                activePlayer={activePlayer}
+                className="grid grid-cols-[repeat(auto-fit,minmax(10.5rem,1fr))] gap-1 bg-slate-900 lg:hidden"
+              />
+            )}
             <Panel title="Technologies" bare={bare}>
               <TechBoardSurface
                 lostFleet={lostFleet}
@@ -276,7 +287,7 @@ export default function GameSetupView({
           // within the height of the sections beside it instead of stretching them.
           <aside aria-label="Players and game log" className="hidden lg:block relative border-l-2 border-slate-950 bg-slate-900">
             <div className="absolute inset-0 flex flex-col overflow-y-auto">
-              <PlayerPanels players={timelinePlayers} resources={timeline.resources?.[pos]} activePlayer={pos > 0 ? timeline.steps[pos - 1].playerId : null} />
+              <PlayerPanels players={timelinePlayers} resources={resources} activePlayer={activePlayer} />
               <ReplayLog timeline={timeline} players={timelinePlayers} pos={pos} onPosChange={setPos} className="flex-1 min-h-40" />
             </div>
           </aside>

@@ -70,13 +70,15 @@ export function PlayerPanels({
   players,
   resources,
   activePlayer,
+  className = 'space-y-1',
 }: {
   players: TimelinePlayer[]; // in seat order
   resources?: Record<number, PlayerResources>;
   activePlayer?: number | null; // whose step is shown
+  className?: string; // how the panels are laid out: stacked by default
 }) {
   return (
-    <div className="space-y-1 p-1">
+    <div className={`p-1 ${className}`}>
       {players.map((p) => (
         <PlayerPanel key={p.playerId} player={p} resources={resources?.[p.playerId]} active={p.playerId === activePlayer} />
       ))}
