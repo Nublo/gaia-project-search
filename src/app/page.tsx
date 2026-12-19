@@ -2,7 +2,7 @@ import { unstable_cache } from 'next/cache';
 import { prisma } from '@/lib/db';
 import { CACHE_REVALIDATE_SECONDS, CACHE_TAG_GAME_COUNT, CACHE_TAG_LOST_FLEET_COUNT } from '@/lib/cache';
 import Link from 'next/link';
-import SearchSection from './SearchSection';
+import SearchForm from '@/components/SearchForm';
 
 // The finished-game count changes only when the daily collector adds games, so
 // a stale value is harmless. Render the page statically and revalidate daily in
@@ -30,7 +30,7 @@ export default async function Home() {
   return (
     <div className="min-h-screen bg-gradient-to-b from-gray-50 to-gray-100 py-3">
       <div className="container mx-auto px-4">
-        <SearchSection />
+        <SearchForm />
         <p className="text-center text-gray-500 text-sm mt-4">
           {gameCount.toLocaleString()} base games ({lostFleetGameCount.toLocaleString()} Lost Fleet)
           {' · '}

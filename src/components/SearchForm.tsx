@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import Image from 'next/image';
+import Link from 'next/link';
 import type { SearchRequest, StructureCondition, ResearchCondition, AdvancedTechCondition, StandardTechCondition, ArtifactCondition } from '@/types/game';
 import { FINAL_SCORING_IMAGES, getFinalScoringName, RESEARCH_TRACK_SHORT_NAMES, ADVANCED_TECH_LABELS, getAdvancedTechImage, STANDARD_TECH_LABELS, getStandardTechImage, ArtifactType, ARTIFACT_IMAGES, getArtifactName } from '@/lib/gaia-constants';
 import { serializeSearchRequest } from '@/lib/search-url';
@@ -29,11 +30,6 @@ interface FractionConfig {
   artifacts: number[];
   playedBy?: string;
   tempPlayedBy: string;
-}
-
-interface SearchFormProps {
-  onSearch: (req: SearchRequest) => void;
-  isLoading?: boolean;
 }
 
 const races: { name: string; file: string }[] = [
@@ -154,7 +150,7 @@ function getRaceFile(name: string): string {
   return allRaces.find((r) => r.name === name)?.file ?? '';
 }
 
-export default function SearchForm({ onSearch, isLoading = false }: SearchFormProps) {
+export default function SearchForm() {
   const [criteria, setCriteria] = useState<FormState>({});
   const [selectedLevel, setSelectedLevel] = useState<string>('');
   const [sortBy, setSortBy] = useState<string>('');
@@ -255,9 +251,14 @@ export default function SearchForm({ onSearch, isLoading = false }: SearchFormPr
     };
   };
 
+  const query = serializeSearchRequest(buildSearchRequest());
+  const resultsUrl = `/results${query ? `?${query}` : ''}`;
+
+  // Enter in a text field. Results open in a new tab, or in this one if the
+  // browser blocks it.
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    onSearch(buildSearchRequest());
+    if (!window.open(resultsUrl, '_blank')) window.location.assign(resultsUrl);
   };
 
   const handleReset = () => {
@@ -1293,33 +1294,24 @@ export default function SearchForm({ onSearch, isLoading = false }: SearchFormPr
 
       {/* Buttons */}
       <div className="flex flex-wrap gap-4">
-        <button
-          type="submit"
-          disabled={isLoading}
-          className="flex-1 bg-blue-600 text-white px-6 py-2 rounded-md hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors text-center"
-        >
-          {isLoading ? 'Searching...' : 'Search'}
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            const req = buildSearchRequest();
-            const qs = serializeSearchRequest(req);
-            window.open(`/analytics?${qs}`, '_blank');
-          }}
-          className="flex-1 bg-blue-600 text-white px-6 py-2 rounded-md hover:bg-blue-700 transition-colors text-center"
-        >
-          Analytics
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            window.open(`/leaderboard?isLostFleet=${lostFleetMode}`, '_blank');
-          }}
-          className="flex-1 bg-blue-600 text-white px-6 py-2 rounded-md hover:bg-blue-700 transition-colors text-center"
-        >
-          Leaderboard
-        </button>
+        {/* Real links: pop-up blockers stop window.open(), but not these. */}
+        {[
+          { label: 'Search', href: resultsUrl },
+          { label: 'Analytics', href: `/analytics?${query}` },
+          { label: 'Leaderboard', href: `/leaderboard?isLostFleet=${lostFleetMode}` },
+        ].map(({ label, href }) => (
+          <Link
+            key={label}
+            href={href}
+            target="_blank"
+            prefetch={false}
+            className="flex-1 bg-blue-600 text-white px-6 py-2 rounded-md hover:bg-blue-700 transition-colors text-center"
+          >
+            {label}
+          </Link>
+        ))}
+        {/* Lets Enter submit the form. */}
+        <button type="submit" className="hidden" tabIndex={-1} aria-hidden="true" />
         <button
           type="button"
           onClick={handleReset}
