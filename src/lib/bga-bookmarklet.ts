@@ -1,7 +1,7 @@
 /**
  * Bookmarklet that imports the tech board of a BGA Gaia Project game into
  * /builder. Runs on a BGA game or replay page, where BGA exposes the game state
- * as `gameui.gamedatas`; `board.techs` / `board.advTechs` list tile ids in the
+ * as `gameui.gamedatas` (a replay runs in an iframe, see FIND_GAME); `board.techs` / `board.advTechs` list tile ids in the
  * same slot order as the builder's `std` / `adv` params (advanced slot 6 is the
  * Lost Fleet extension). `board.roundBonus` is 1-indexed by round — index 0 is
  * an unused 0 — so round r goes to builder `rnd` slot r - 1. `board.endGameBonus`
@@ -28,16 +28,38 @@
 const NOT_A_GAME_MESSAGE =
   'Open a Gaia Project game or its replay on Board Game Arena, then click this bookmark again.';
 
+/**
+ * ES5 `findGame(w, accepts)`: the window running a Gaia Project game, `w` or a
+ * frame inside it (/tablereplay runs the game in a same-origin iframe), or null.
+ * `accepts` can ask for more of it.
+ */
+export const FIND_GAME = `
+function findGame(w, accepts) {
+  var count = 0;
+  try {
+    var ui = w.gameui;
+    var board = ui && ui.gamedatas && ui.gamedatas.board;
+    if (board && Array.isArray(board.techs) && (!ui.game_name || ui.game_name === 'gaiaproject') && (!accepts || accepts(w))) return w;
+    count = w.frames ? w.frames.length : 0;
+  } catch (e) {}
+  for (var i = 0; i < count; i++) {
+    var found = findGame(w.frames[i], accepts);
+    if (found) return found;
+  }
+  return null;
+}`;
+
 // Plain ES5 so it runs in any browser without transpiling. Taken tiles can be
 // missing (0/null) on a live game page — those slots are just skipped.
 function bookmarkletBody(builderUrl: string): string {
-  return `
-var ui = window.gameui;
-var board = ui && ui.gamedatas && ui.gamedatas.board;
-if (!board || !Array.isArray(board.techs) || (ui.game_name && ui.game_name !== 'gaiaproject')) {
+  return `${FIND_GAME}
+var game = findGame(window);
+if (!game) {
   alert(${JSON.stringify(NOT_A_GAME_MESSAGE)});
   return;
 }
+var ui = game.gameui;
+var board = ui.gamedatas.board;
 var params = new URLSearchParams();
 var players = (ui.gamedatas.playerList || []).length;
 if (players) params.set('p', String(players));
@@ -73,7 +95,7 @@ Object.keys(gamePlayers).forEach(function (pid) {
   var raceId = Number(gamePlayers[pid] && gamePlayers[pid].raceId);
   if (raceId) races[pid] = raceId;
 });
-(window.g_gamelogs || []).forEach(function (packet) {
+(game.g_gamelogs || []).forEach(function (packet) {
   (packet.data || []).forEach(function (n) {
     var a = n.args || {};
     var pid = String(a.playerId);

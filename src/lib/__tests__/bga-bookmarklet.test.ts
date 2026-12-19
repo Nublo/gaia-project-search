@@ -38,6 +38,22 @@ describe('buildBookmarklet', () => {
     expect(url.searchParams.get('lf')).toBeNull();
   });
 
+  it('finds a replay running in a frame of the page', () => {
+    const { open, alert } = run(undefined, {
+      frames: [
+        {},
+        {
+          gameui: { game_name: 'gaiaproject', gamedatas: { playerList: [7], board: { techs: [3] } } },
+          g_gamelogs: [{ data: [{ type: 'notifyChooseRace', args: { playerId: 7, raceId: 2 } }] }],
+        },
+      ],
+    });
+    expect(alert).not.toHaveBeenCalled();
+    const url = new URL(open.mock.calls[0][0]);
+    expect(url.searchParams.getAll('std')).toEqual(['0:3']);
+    expect(url.searchParams.getAll('rc')).toEqual(['2']);
+  });
+
   it('imports a Lost Fleet game: extension advanced tech, LF round tiles and lf flag', () => {
     const { open } = run({
       game_name: 'gaiaproject',

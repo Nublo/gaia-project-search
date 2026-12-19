@@ -8,7 +8,7 @@
  * opens in a new tab, says it is ready (REPLAY_READY), and gets the game
  * (REPLAY_DATA). Nothing is sent to our server.
  */
-import { toBookmarkletHref } from './bga-bookmarklet';
+import { FIND_GAME, toBookmarkletHref } from './bga-bookmarklet';
 
 export const REPLAY_READY = 'gaia-replay-ready';
 export const REPLAY_DATA = 'gaia-replay-data';
@@ -19,28 +19,12 @@ const BLOCKED_MESSAGE = 'Your browser blocked the new tab. Allow pop-ups for Boa
 
 // Plain ES5, like bga-bookmarklet.ts.
 function bookmarkletBody(importUrl: string): string {
-  return `
-function isReplay(w) {
-  try {
-    var ui = w.gameui;
-    var board = ui && ui.gamedatas && ui.gamedatas.board;
-    if (!board || !Array.isArray(board.techs) || (ui.game_name && ui.game_name !== 'gaiaproject')) return false;
-    return Array.isArray(w.g_gamelogs) && w.g_gamelogs.some(function (packet) {
-      return (packet.data || []).some(function (n) { return n.type === 'notifyChooseRace'; });
-    });
-  } catch (e) { return false; }
-}
-function find(w) {
-  if (isReplay(w)) return w;
-  var count = 0;
-  try { count = w.frames ? w.frames.length : 0; } catch (e) {}
-  for (var i = 0; i < count; i++) {
-    var found = find(w.frames[i]);
-    if (found) return found;
-  }
-  return null;
-}
-var game = find(window);
+  return `${FIND_GAME}
+var game = findGame(window, function (w) {
+  return Array.isArray(w.g_gamelogs) && w.g_gamelogs.some(function (packet) {
+    return (packet.data || []).some(function (n) { return n.type === 'notifyChooseRace'; });
+  });
+});
 if (!game) { alert(${JSON.stringify(NOT_A_REPLAY_MESSAGE)}); return; }
 var inUrl = /[?&]table=(\\d+)/.exec(String(window.location && window.location.href)) || [];
 var payload = JSON.stringify({
